@@ -1,0 +1,63 @@
+# Self-hosted Relay for a fork whose clients are built against this host.
+#
+# Unlike deploy/relay-v1 (the upstream operator template), this project is meant
+# to run a single private Relay on one box with a stock nginx in front:
+#
+#   - the image comes from this fork's own release (ghcr.io/<owner>/<repo>/relay)
+#   - only the versioned /v/1.0.2/ prefix is exposed, through nginx
+#   - the public and auth origins are explicit, because they are compiled into
+#     the clients this Relay serves
+#
+# The Relay listens on loopback only (`RELAY_LISTEN_ADDR`), so nginx is always
+# its immediate peer and the forwarded client address is the one nginx wrote.
+name: selfhost-relay
+
+services:
+  relay:
+    image: ${RELAY_IMAGE:?Set RELAY_IMAGE, for example ghcr.io/OWNER/REPO/relay:selfhost-v1.0.8.1}
+    container_name: selfhost-relay
+    network_mode: host
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    cpus: "4"
+    mem_limit: 4g
+    pids_limit: 256
+    ulimits:
+      nofile:
+        soft: 16384
+        hard: 16384
+    tmpfs:
+      - /tmp:size=640m,mode=1777
+    environment:
+      RELAY_PORT: "19702"
+      RELAY_LISTEN_ADDR: 127.0.0.1:19702
+      RELAY_STATIC_DIR: /app/static
+      RELAY_DB_PATH: /app/data/relay.db
+      RELAY_ROOM_WEB_DIR: /app/room-web
+      RELAY_ASSET_STORE_MAX_BYTES: "1073741824"
+      # Both origins are required: the HTTP host rejects Pages routes with 503
+      # when either is missing, and they must differ (content vs sign-in).
+      RELAY_CORS_ALLOW_ORIGINS: "${RELAY_PUBLIC_ORIGIN:?Set RELAY_PUBLIC_ORIGIN},${RELAY_AUTH_ORIGIN:?Set RELAY_AUTH_ORIGIN}"
+      RELAY_PAGE_PUBLIC_BASE_URL: "${RELAY_PUBLIC_ORIGIN:?Set RELAY_PUBLIC_ORIGIN}/v/1.0.2"
+      RELAY_PAGE_AUTH_BASE_URL: "${RELAY_AUTH_ORIGIN:?Set RELAY_AUTH_ORIGIN}/v/1.0.2"
+      RUST_LOG: info
+    volumes:
+      - ${RELAY_DATA_ROOT:-/srv/selfhost-relay}/data:/app/data
+      - ${RELAY_DATA_ROOT:-/srv/selfhost-relay}/assets:/app/room-web
+      # Stage the mobile web controller from the matching release into
+      # $RELAY_DATA_ROOT/static; see .env.example.
+      - ${RELAY_DATA_ROOT:-/srv/selfhost-relay}/static:/app/static:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:19702/health]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
