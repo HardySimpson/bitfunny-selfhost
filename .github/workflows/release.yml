@@ -276,21 +276,27 @@ jobs:
           $installers = @(Get-ChildItem 'target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe' -File)
           if ($installers.Count -eq 0) { throw 'NSIS installer was not produced.' }
 
+      - name: Collect installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # `target/.product-cache` starts with a dot, and upload-artifact's glob
+          # skips hidden entries, so the installers are copied out of the build
+          # tree into a plain directory first. find(1) has no such blind spot.
+          find target -type f \
+            \( -name '*.dmg' -o -name '*.exe' -o -name '*.deb' \
+               -o -name '*.rpm' -o -name '*.AppImage' \) \
+            -path '*/release/*' -exec cp -v {} dist/ \;
+          ls -l dist
+
       - name: Upload desktop artifacts
         uses: actions/upload-artifact@v6
         with:
           name: desktop-${{ matrix.platform.name }}
           if-no-files-found: error
           retention-days: 14
-          # --product-config does not build into target/<triple>; it builds under
-          # target/.product-cache/<product hash>/desktop/<triple>. Both layouts
-          # are listed so an upstream change to either one cannot silently drop
-          # the only installer a platform produces.
-          path: |
-            target/*/release/bundle/**/*
-            target/.product-cache/*/desktop/*/release/bundle/**/*
-            target/*/release/*.exe
-            target/.product-cache/*/desktop/*/release/*.exe
+          path: dist/**/*
 
   # ── Browser controller for phones (no install needed) ──────────────
   mobile-web:
