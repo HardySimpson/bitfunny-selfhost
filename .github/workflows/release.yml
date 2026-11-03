@@ -246,9 +246,11 @@ jobs:
       - name: Build desktop app
         shell: bash
         env:
-          # leptonica 1.84 (Ubuntu 24.04) uses C11 atomics in its public
-          # headers, and bindgen's default dialect does not surface them.
-          BINDGEN_EXTRA_CLANG_ARGS: ${{ runner.os == 'Linux' && '-std=gnu11' || '' }}
+          # leptonica 1.84 (Ubuntu 24.04) declares its atomics as `atomic_int`
+          # but only pulls in <stdatomic.h> when its own configure probe found
+          # it, which bindgen never runs. Force the dialect and the header so the
+          # bindings do not fail on an otherwise healthy toolchain.
+          BINDGEN_EXTRA_CLANG_ARGS: ${{ runner.os == 'Linux' && '-std=gnu11 -include stdatomic.h' || '' }}
         run: |
           set -euo pipefail
           # The platform matrix is upstream data, so the fork's product config is
