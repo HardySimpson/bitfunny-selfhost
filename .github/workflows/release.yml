@@ -336,6 +336,57 @@ jobs:
           retention-days: 14
           path: mobile-web-*.tar.gz
 
+  # ── Controller integration against a Relay ─────────────────────────
+  # The phone controller talks to a Relay over an end-to-end encrypted
+  # Socket.IO channel; unit tests cannot see that. These suites drive a real
+  # Chrome against a Relay fixture, so a branding or endpoint change that
+  # breaks pairing fails the release instead of the user's phone.
+  controller-integration:
+    name: Controller integration
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Compile the fork identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
+          node scripts/relay-selfhost/apply-relay-origin.mjs --check
+          node scripts/relay-selfhost/apply-brand.mjs
+          node scripts/relay-selfhost/apply-brand.mjs --check
+
+      - name: Build design system packages
+        run: pnpm run build:packages
+        working-directory: design-system
+
+      - name: Run controller integration tests
+        env:
+          # The GitHub runner image ships Chrome; puppeteer-core only needs the
+          # path to it.
+          PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+        run: |
+          set -euo pipefail
+          cd src/mobile-web
+          node --test --test-force-exit --test-concurrency=1 \
+            tests/account-login.test.mjs \
+            tests/device-compatibility.test.mjs \
+            tests/browser-account.test.mjs
+
   # ── Relay image built from this fork's source ──────────────────────
   relay-image:
     name: Relay Image
@@ -398,7 +449,7 @@ jobs:
   release:
     name: Publish Release
     runs-on: ubuntu-latest
-    needs: [prepare, desktop, mobile-web, relay-image]
+    needs: [prepare, desktop, mobile-web, relay-image, controller-integration]
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v6
