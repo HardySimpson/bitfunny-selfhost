@@ -47,6 +47,9 @@ jobs:
       relay_host: ${{ steps.validate.outputs.relay_host }}
       release_tag: ${{ steps.meta.outputs.release_tag }}
       version: ${{ steps.meta.outputs.version }}
+      # GHCR rejects uppercase path components, and github.repository keeps the
+      # owner's casing, so the image path is lowercased here once.
+      image_path: ${{ steps.meta.outputs.image_path }}
       matrix: ${{ steps.platforms.outputs.matrix }}
     steps:
       - name: Checkout
@@ -91,6 +94,7 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image_path=ghcr.io/${GITHUB_REPOSITORY,,}/relay" >> "$GITHUB_OUTPUT"
           echo "Upstream version $version, release tag $tag"
 
       - name: Expand Desktop platform matrix
@@ -132,7 +136,16 @@ jobs:
           $nsisBin = "${env:ProgramFiles(x86)}\NSIS\Bin"
           if (Test-Path $nsisRoot) { Add-Content $env:GITHUB_PATH $nsisRoot }
           if (Test-Path $nsisBin) { Add-Content $env:GITHUB_PATH $nsisBin }
+
+      # Separate step: GITHUB_PATH only affects the steps that follow, so
+      # makensis is not on PATH yet inside the install step.
+      - name: Verify NSIS (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
           where.exe makensis
+          makensis /VERSION
 
       - name: Install Linux system dependencies (Tauri bundler)
         if: runner.os == 'Linux'
@@ -196,6 +209,15 @@ jobs:
 
       - name: Download and verify target Flashgrep binary
         run: node scripts/prepare-flashgrep-resource.mjs --target "${{ matrix.platform.target }}"
+
+      # Icon Composer assets need actool 26+; the runner's default Xcode is
+      # older, so the build fails with "actool 26 or newer" without this.
+      - name: Select Xcode for macOS Icon Composer assets
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          test -d /Applications/Xcode_26.2.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Build desktop app
         run: ${{ matrix.platform.build_command }}
@@ -303,8 +325,28 @@ jobs:
           build-args: |
             RELAY_GIT_COMMIT=${{ github.sha }}
           tags: |
-            ghcr.io/${{ github.repository }}/relay:${{ needs.prepare.outputs.release_tag }}
-            ghcr.io/${{ github.repository }}/relay:${{ needs.prepare.outputs.version }}
+            ${{ needs.prepare.outputs.image_path }}:${{ needs.prepare.outputs.release_tag }}
+            ${{ needs.prepare.outputs.image_path }}:${{ needs.prepare.outputs.version }}
+
+      # GHCR is private with the repository, so an operator on a fresh host
+      # cannot pull the image without a token. Ship the same image as a release
+      # asset that `docker load` accepts.
+      - name: Export the image for offline hosts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          docker save "${{ needs.prepare.outputs.image_path }}:${{ needs.prepare.outputs.release_tag }}" \
+            | gzip -9 > "dist/relay-image-${{ needs.prepare.outputs.release_tag }}-amd64.tar.gz"
+          ls -la dist
+
+      - name: Upload the image archive
+        uses: actions/upload-artifact@v6
+        with:
+          name: relay-image
+          if-no-files-found: error
+          retention-days: 14
+          path: dist/relay-image-*.tar.gz
 
   # ── Publish ────────────────────────────────────────────────────────
   release:
@@ -353,7 +395,7 @@ jobs:
           Identity still comes from the upstream authority, so existing accounts
           and GitHub sign-in keep working.
 
-          - Relay image: \`ghcr.io/${{ github.repository }}/relay:$tag\`
+          - Relay image: \`${{ needs.prepare.outputs.image_path }}:$tag\`
           - Mobile web controller: unpack next to the Relay and point
             \`RELAY_STATIC_DIR\` at it, then pair by scanning the QR code.
 
