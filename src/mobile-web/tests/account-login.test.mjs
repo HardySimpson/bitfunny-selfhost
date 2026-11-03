@@ -15,6 +15,9 @@ async function loadSource(relativePath, imports = {}) {
 }
 
 const links = await loadSource('../src/services/pairingLink.ts');
+// The client must dial whatever endpoint this build ships, not a literal that
+// only holds for upstream. Read it from the module under test.
+const shippedRelayEndpoint = /OFFICIAL_RELAY_URL = '([^']+)'/.exec(links.source)[1];
 const selection = await loadSource('../src/services/accountDeviceSelection.ts');
 const { selectAccountDevice } = await import(selection.url);
 // The shared build module reads the workspace version from package.json; the
@@ -101,7 +104,7 @@ test('GitHub login registers the browser store key without generating another id
   globalThis.window = { setTimeout, clearTimeout };
   const browserPrivateKey = new Uint8Array(32).fill(7);
   globalThis.fetch = async (url, options) => {
-    assert.equal(url, 'https://remote.openbitfun.com/v/1.0.2/api/auth/login');
+    assert.equal(url, `${shippedRelayEndpoint}/api/auth/login`);
     const body = JSON.parse(options.body);
     requests.push(body);
     assert.equal(body.access_token, 'verified-github-token');
@@ -115,8 +118,8 @@ test('GitHub login registers the browser store key without generating another id
     return Response.json({ token: 'test-account-token', user_id: '101' });
   };
   try {
-    const first = await new CloudAccountClient('https://remote.openbitfun.com/v/1.0.2').login('verified-github-token', 'browser', browserPrivateKey);
-    const second = await new CloudAccountClient('https://remote.openbitfun.com/v/1.0.2').login('verified-github-token', 'browser', browserPrivateKey);
+    const first = await new CloudAccountClient(shippedRelayEndpoint).login('verified-github-token', 'browser', browserPrivateKey);
+    const second = await new CloudAccountClient(shippedRelayEndpoint).login('verified-github-token', 'browser', browserPrivateKey);
     assert.equal(first.userId, '101');
     assert.deepEqual(first.masterKey, second.masterKey);
     assert.equal(requests[0].public_key, requests[1].public_key);
@@ -192,7 +195,7 @@ test('authorization follows the central GitHub OAuth URL and rejects lookalike d
         return Response.json({ status: 'authorized', tokens: { accessToken: 'verified' } });
       };
       const popup = { location: { href: 'about:blank' } };
-      const result = new CloudAccountClient('https://remote.openbitfun.com/v/1.0.2').authorize(popup, new AbortController().signal);
+      const result = new CloudAccountClient(shippedRelayEndpoint).authorize(popup, new AbortController().signal);
       if (authorizationUrl === 'https://github.com/login/oauth/authorize?state=test' || authorizationUrl === 'https://auth.openbitfun.com/sign-in#ticket=test') {
         assert.equal(await result, 'verified');
         assert.equal(popup.location.href, authorizationUrl.startsWith('https://auth.openbitfun.com') ? authorizationUrl.replace('/sign-in#', '/sign-in?locale=en-US#') : authorizationUrl);
@@ -214,7 +217,7 @@ test('authorization follows the central GitHub OAuth URL and rejects lookalike d
 
 test('official and local invitations share strict device-only targeting', async () => {
   const { currentRelayUrl, pairingRelayUrl, accountDeviceIdFromHash } = await import(links.url);
-  for (const base of ['https://remote.openbitfun.com/v/1.0.2/', 'http://192.168.1.9:9700/']) {
+  for (const base of [`${shippedRelayEndpoint}/`, 'http://192.168.1.9:9700/']) {
     const url = new URL(`${base}#/pair?did=desktop-1`);
     assert.equal(currentRelayUrl(url), base.replace(/\/$/, ''));
     assert.equal(accountDeviceIdFromHash(url.hash), 'desktop-1');

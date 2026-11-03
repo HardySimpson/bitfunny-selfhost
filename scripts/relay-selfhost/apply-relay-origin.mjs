@@ -41,6 +41,11 @@ const NEVER_REWRITE = [
   // The workflow was renamed from this path; keeping it here means an older
   // branch still gets the guard left intact.
   '.github/workflows/selfhost-release.yml',
+  // Tests use the official endpoint as a label for their own local Relay
+  // fixture. Rewriting it there silently retargets the browser suites at the
+  // production Relay, where they can only time out. The suites that assert the
+  // shipped constant read it from the module instead of a literal.
+  'src/mobile-web/tests/',
 ];
 
 function isExcluded(file) {

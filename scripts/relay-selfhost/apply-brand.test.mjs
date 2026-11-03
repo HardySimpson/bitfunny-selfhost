@@ -149,3 +149,20 @@ test('a brand that is not a lowercase slug is rejected', () => {
   assert.equal(rejected.status, 1);
   assert.match(rejected.stderr, /lowercase slug/);
 });
+
+test('the device key derivation salt survives every rebrand', () => {
+  // Every peer derives the device message key with this exact salt: the Rust
+  // host, the Kotlin and HarmonyOS clients, and this web controller. A rebrand
+  // that touched only one copy would stop the fork's own phone controller from
+  // pairing with the fork's own desktop build.
+  const line = "    return hkdf(sha256, shared, new TextEncoder().encode('OpenBitFun Relay v1.0.0 device key'), info, 32);";
+  const outlined = rewrite(`${line}\n`, [{ kind: 'branded-text' }], 'bitfunny');
+  assert.equal(outlined, `${line}\n`);
+
+  const storage = "  localStorage.setItem('openbitfun.mobile.session', raw);";
+  assert.equal(rewrite(`${storage}\n`, [{ kind: 'branded-text' }], 'bitfunny'), `${storage}\n`);
+
+  // The same file's user-visible copy still rebrands.
+  const copy = '  <p>OpenBitFun Remote</p>';
+  assert.equal(rewrite(copy, [{ kind: 'branded-text' }], 'bitfunny'), '  <p>bitfunny Remote</p>');
+});

@@ -81,6 +81,18 @@ function git(args, options = {}) {
 }
 
 /**
+ * Lines that carry wire-protocol or storage identity rather than UI copy.
+ *
+ * The device message key is derived with an HKDF salt that every peer must
+ * share byte for byte: the Rust host (`device_crypto.rs`), the Kotlin and
+ * HarmonyOS clients and this web controller all use
+ * `OpenBitFun Relay v1.0.0 device key`. Rebranding one copy silently stops the
+ * fork's own phone controller from pairing with the fork's own desktop build,
+ * which is why these lines are never rewritten.
+ */
+export const PROTOCOL_LINE = /Relay v\d+\.\d+\.\d+ device key|device-identity-|localStorage\.(?:setItem|getItem)\(\s*['"][\w.-]*openbitfun/i;
+
+/**
  * Replaces `from` with `to` everywhere except inside URLs.
  *
  * A URL is recognised as `scheme://` followed by non-space characters, so
@@ -133,6 +145,11 @@ function resolveTargets() {
 }
 
 /** Computes the branded content of one file without writing anything. */
+/**
+ * Applies the brand while leaving protocol-bearing lines byte-identical, so a
+ * rebrand can never change a derived key, a device identity file name or a
+ * persisted storage key that other peers and future builds still reference.
+ */
 export function rewrite(text, rules, brand) {
   let next = text;
   for (const rule of rules) {
@@ -141,14 +158,22 @@ export function rewrite(text, rules, brand) {
         next = replaceOnMatchingLines(next, rule.line, UPSTREAM_BRAND, brand);
         break;
       case 'branded-text':
-        next = replaceOutsideUrls(next, UPSTREAM_BRAND, brand);
-        next = replaceOutsideUrls(next, UPSTREAM_PUBLISHER, brand);
+        next = rewriteWithoutProtocol(next, brand);
         break;
       default:
         throw new Error(`unknown rule kind: ${rule.kind}`);
     }
   }
   return next;
+}
+
+function rewriteWithoutProtocol(text, brand) {
+  return text
+    .split('\n')
+    .map((line) => (PROTOCOL_LINE.test(line)
+      ? line
+      : replaceOutsideUrls(replaceOutsideUrls(line, UPSTREAM_BRAND, brand), UPSTREAM_PUBLISHER, brand)))
+    .join('\n');
 }
 
 function parseArgs(argv) {
