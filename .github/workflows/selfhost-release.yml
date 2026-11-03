@@ -1,0 +1,372 @@
+name: Selfhost Release
+
+# Builds this fork's clients with the operator's Relay endpoint compiled in.
+# Upstream keeps the endpoint non-configurable, so every distributable target
+# has to be rebuilt: desktop (three OS families), the mobile web controller and
+# the Relay image itself. The endpoint is injected at build time from the
+# RELAY_HOST repository variable, so upstream source stays unmodified and
+# upstream tags can be merged without conflicts.
+#
+# Artifacts are intentionally unsigned: no Authenticode, no Apple Developer ID,
+# no updater signing key. See the job-level notes before distributing them.
+
+on:
+  push:
+    tags:
+      - "selfhost-v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to build and publish (for example selfhost-v1.0.8.1)"
+        required: true
+        type: string
+      relay_host:
+        description: "Relay hostname override; defaults to the RELAY_HOST repository variable"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: selfhost-release-${{ github.event.inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+  RELAY_HOST: ${{ github.event.inputs.relay_host || vars.RELAY_HOST }}
+  OPENBITFUN_RELEASE_CHANNEL: stable
+
+jobs:
+  # ── Validate inputs and expand the platform matrix ──────────────────
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    outputs:
+      relay_host: ${{ steps.validate.outputs.relay_host }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      version: ${{ steps.meta.outputs.version }}
+      matrix: ${{ steps.platforms.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Validate Relay host
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="${RELAY_HOST:-}"
+          if [[ -z "$host" ]]; then
+            echo "::error::Set the RELAY_HOST repository variable (Settings > Variables) or pass relay_host."
+            exit 1
+          fi
+          host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]' | sed -e 's#^https\?://##' -e 's#/.*$##')"
+          if [[ ! "$host" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]; then
+            echo "::error::RELAY_HOST must be a bare DNS hostname, got '$host'."
+            exit 1
+          fi
+          if [[ "$host" == "remote.openbitfun.com" ]]; then
+            echo "::error::RELAY_HOST must not be the upstream Relay host."
+            exit 1
+          fi
+          echo "relay_host=$host" >> "$GITHUB_OUTPUT"
+          echo "Building with Relay host: $host"
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            tag="${{ github.event.inputs.release_tag }}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          if [[ ! "$tag" =~ ^selfhost-v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Release tag must look like selfhost-v1.0.8.1, got '$tag'."
+            exit 1
+          fi
+          version="$(node -p "require('./package.json').version")"
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Upstream version $version, release tag $tag"
+
+      - name: Expand Desktop platform matrix
+        id: platforms
+        shell: bash
+        run: |
+          set -euo pipefail
+          matrix="$(node -p "JSON.stringify(require('./scripts/desktop-package-platforms.json'))")"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  # ── Desktop clients ────────────────────────────────────────────────
+  # Unsigned on purpose: macOS builds are not notarized and Windows builds are
+  # not Authenticode-signed. A self-hosted fork must distribute its own signing
+  # identity before end users can install without warnings.
+  desktop:
+    name: Desktop (${{ matrix.platform.name }})
+    runs-on: ${{ matrix.platform.os }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - name: Preserve source bytes on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install NSIS (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install nsis -y --no-progress
+          $nsisRoot = "${env:ProgramFiles(x86)}\NSIS"
+          $nsisBin = "${env:ProgramFiles(x86)}\NSIS\Bin"
+          if (Test-Path $nsisRoot) { Add-Content $env:GITHUB_PATH $nsisRoot }
+          if (Test-Path $nsisBin) { Add-Content $env:GITHUB_PATH $nsisBin }
+          where.exe makensis
+
+      - name: Install Linux system dependencies (Tauri bundler)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          if apt-cache show libwebkit2gtk-4.1-dev >/dev/null 2>&1; then
+            WEBKIT_PKG=libwebkit2gtk-4.1-dev
+          else
+            WEBKIT_PKG=libwebkit2gtk-4.0-dev
+          fi
+          if apt-cache show libappindicator3-dev >/dev/null 2>&1; then
+            APPINDICATOR_PKG=libappindicator3-dev
+          else
+            APPINDICATOR_PKG=libayatana-appindicator3-dev
+          fi
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config xdg-utils libglib2.0-dev libgtk-3-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            fcitx5-frontend-gtk3 libxdo-dev "$WEBKIT_PKG" "$APPINDICATOR_PKG" \
+            librsvg2-dev patchelf fakeroot rpm \
+            libleptonica-dev libtesseract-dev tesseract-ocr tesseract-ocr-eng
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+          no-cache: true
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform.target }}
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          shared-key: "selfhost-${{ matrix.platform.name }}"
+          cache-bin: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Compile the self-hosted Relay endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
+          node scripts/relay-selfhost/apply-relay-origin.mjs --check
+
+      - name: Download and verify target Flashgrep binary
+        run: node scripts/prepare-flashgrep-resource.mjs --target "${{ matrix.platform.target }}"
+
+      - name: Build desktop app
+        run: ${{ matrix.platform.build_command }}
+
+      - name: Bundle Windows NSIS installer
+        if: runner.os == 'Windows'
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node scripts/desktop-tauri-build.mjs --bundle-only --target x86_64-pc-windows-msvc --bundles nsis --verbose
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installers = @(Get-ChildItem 'target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe' -File)
+          if ($installers.Count -eq 0) { throw 'NSIS installer was not produced.' }
+
+      - name: Upload desktop artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: desktop-${{ matrix.platform.name }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            target/${{ matrix.platform.target }}/release/bundle/deb/*.deb
+            target/${{ matrix.platform.target }}/release/bundle/rpm/*.rpm
+            target/${{ matrix.platform.target }}/release/bundle/appimage/*.AppImage
+            target/${{ matrix.platform.target }}/release/bundle/dmg/*.dmg
+            target/${{ matrix.platform.target }}/release/bundle/nsis/*.exe
+            target/${{ matrix.platform.target }}/release/*.exe
+
+  # ── Browser controller for phones (no install needed) ──────────────
+  mobile-web:
+    name: Mobile Web
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Compile the self-hosted Relay endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
+          node scripts/relay-selfhost/apply-relay-origin.mjs --check
+
+      - name: Build mobile web controller
+        run: pnpm run build:mobile-web
+
+      - name: Package controller bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf "mobile-web-${{ needs.prepare.outputs.version }}-${{ needs.prepare.outputs.relay_host }}.tar.gz" \
+            -C src/mobile-web dist
+
+      - name: Upload mobile web artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: mobile-web
+          if-no-files-found: error
+          retention-days: 14
+          path: mobile-web-*.tar.gz
+
+  # ── Relay image built from this fork's source ──────────────────────
+  relay-image:
+    name: Relay Image
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Relay image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/apps/relay-server/Dockerfile
+          # amd64 only: a cross-arch Rust build under emulation is slower than
+          # building on the target host itself. For arm64, run
+          # `docker compose build` from src/apps/relay-server on that machine.
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            RELAY_GIT_COMMIT=${{ github.sha }}
+          tags: |
+            ghcr.io/${{ github.repository }}/relay:${{ needs.prepare.outputs.release_tag }}
+            ghcr.io/${{ github.repository }}/relay:${{ needs.prepare.outputs.version }}
+
+  # ── Publish ────────────────────────────────────────────────────────
+  release:
+    name: Publish Release
+    runs-on: ubuntu-latest
+    needs: [prepare, desktop, mobile-web, relay-image]
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+
+      - name: Flatten artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find artifacts -type f -print0 | while IFS= read -r -d '' file; do
+            cp -f "$file" "dist/$(basename "$file")"
+          done
+          ls -la dist
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\0' \
+            | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ needs.prepare.outputs.release_tag }}"
+          host="${{ needs.prepare.outputs.relay_host }}"
+          notes="$(mktemp)"
+          cat > "$notes" <<EOF
+          Self-hosted build of OpenBitFun ${{ needs.prepare.outputs.version }} for Relay host \`$host\`.
+
+          Every client in this release has \`https://$host/v/1.0.2\` compiled in:
+          desktop and mobile web call that Relay instead of the upstream one.
+          Identity still comes from the upstream authority, so existing accounts
+          and GitHub sign-in keep working.
+
+          - Relay image: \`ghcr.io/${{ github.repository }}/relay:$tag\`
+          - Mobile web controller: unpack next to the Relay and point
+            \`RELAY_STATIC_DIR\` at it, then pair by scanning the QR code.
+
+          Artifacts are **unsigned**: macOS builds are not notarized and Windows
+          builds have no Authenticode signature, so first launch shows the
+          operating system warning. Distribution to other people requires your
+          own signing identity.
+
+          Built from ${{ github.sha }} with unmodified upstream source plus a
+          build-time Relay endpoint injection.
+          EOF
+          gh release create "$tag" \
+            --title "Selfhost ${{ needs.prepare.outputs.version }} ($host)" \
+            --notes-file "$notes" \
+            --target "${{ github.sha }}" \
+            dist/*
