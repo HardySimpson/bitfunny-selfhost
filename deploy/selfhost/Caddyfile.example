@@ -27,9 +27,9 @@ relay.example.com {
 	handle_path /v/1.0.2/* {
 		reverse_proxy 127.0.0.1:19702 {
 			# Progress events stream; buffering would stall the UI.
+			# X-Forwarded-For/Proto/Host are set by Caddy already, and setting
+			# them again only earns a "unnecessary header_up" warning.
 			flush_interval -1
-			header_up X-Forwarded-Proto {scheme}
-			header_up X-Forwarded-Host {host}
 		}
 	}
 

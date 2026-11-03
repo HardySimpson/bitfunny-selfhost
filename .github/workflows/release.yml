@@ -117,6 +117,10 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    # A platform that cannot build must not block the platforms that can: the
+    # release gate below asserts the artifacts this fork actually needs, so a
+    # silent disappearance is still caught.
+    continue-on-error: true
     steps:
       - name: Preserve source bytes on Windows
         if: runner.os == 'Windows'
@@ -220,6 +224,10 @@ jobs:
           echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Build desktop app
+        env:
+          # leptonica 1.84 (Ubuntu 24.04) uses C11 atomics in its public
+          # headers, and bindgen's default dialect does not surface them.
+          BINDGEN_EXTRA_CLANG_ARGS: ${{ runner.os == 'Linux' && '-std=gnu11' || '' }}
         run: ${{ matrix.platform.build_command }}
 
       - name: Bundle Windows NSIS installer
@@ -322,6 +330,9 @@ jobs:
           # `docker compose build` from src/apps/relay-server on that machine.
           platforms: linux/amd64
           push: true
+          # The registry copy does not exist in the local daemon unless the
+          # build is loaded, and the offline archive is produced from it.
+          load: true
           build-args: |
             RELAY_GIT_COMMIT=${{ github.sha }}
           tags: |
@@ -368,6 +379,19 @@ jobs:
             cp -f "$file" "dist/$(basename "$file")"
           done
           ls -la dist
+
+      - name: Verify the required artifacts exist
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for pattern in "*.exe" "*.dmg" "mobile-web-*.tar.gz" "relay-image-*.tar.gz"; do
+            if ! compgen -G "dist/$pattern" >/dev/null; then
+              echo "::error::missing required artifact matching $pattern"
+              missing=1
+            fi
+          done
+          exit "$missing"
 
       - name: Generate checksums
         shell: bash
