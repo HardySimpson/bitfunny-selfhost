@@ -218,6 +218,9 @@ jobs:
         with:
           shared-key: "selfhost-${{ matrix.platform.name }}"
           cache-bin: false
+          # A packaging failure after a two hour compile must not throw the
+          # compiled artifacts away; otherwise every retry pays the full cost.
+          cache-on-failure: true
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -273,8 +276,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           node scripts/desktop-tauri-build.mjs --bundle-only --target x86_64-pc-windows-msvc --bundles nsis --verbose --product-config ${{ needs.prepare.outputs.product_config }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $installers = @(Get-ChildItem 'target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe' -File)
-          if ($installers.Count -eq 0) { throw 'NSIS installer was not produced.' }
+          # The installer path depends on whether the build ran through the
+          # product cache, which the collect step below already enforces with
+          # if-no-files-found: error. Looking in one hardcoded layout here only
+          # turned a successful 113 MB installer into a failed job.
 
       - name: Collect installers
         shell: bash
