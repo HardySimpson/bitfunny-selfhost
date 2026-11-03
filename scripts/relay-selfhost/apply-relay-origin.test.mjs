@@ -128,3 +128,33 @@ test('fails loudly when upstream removes the default constant', () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /could not parse DEFAULT_RELAY_URL/);
 });
+
+test('never rewrites its own tooling or the release workflow guard', () => {
+  const { root, git } = fixtureRepo();
+  mkdirSync(join(root, 'scripts/relay-selfhost'), { recursive: true });
+  mkdirSync(join(root, '.github/workflows'), { recursive: true });
+  const tooling = 'const UPSTREAM = "remote.openbitfun.com";\n';
+  const guard = 'if [[ "$host" == "remote.openbitfun.com" ]]; then exit 1; fi\n';
+  writeFileSync(join(root, 'scripts/relay-selfhost/keep.mjs'), tooling);
+  writeFileSync(join(root, '.github/workflows/selfhost-release.yml'), guard);
+  git('add', '-A');
+  git('commit', '-qm', 'tooling');
+
+  const applied = run(root, '--host', 'relay.corp.example.net');
+  assert.equal(applied.status, 0, applied.stderr);
+  assert.equal(readFileSync(join(root, 'scripts/relay-selfhost/keep.mjs'), 'utf8'), tooling);
+  assert.equal(readFileSync(join(root, '.github/workflows/selfhost-release.yml'), 'utf8'), guard);
+
+  // The guard still holds the upstream host on purpose, so --check must not
+  // treat it as a missed rewrite.
+  const checked = run(root, '--check');
+  assert.equal(checked.status, 0, checked.stderr);
+});
+
+test('a second run is a no-op instead of rewriting the previous result', () => {
+  const { root } = fixtureRepo();
+  assert.equal(run(root, '--host', 'relay.corp.example.net').status, 0);
+  const again = run(root, '--host', 'relay.corp.example.net');
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /nothing to do/);
+});

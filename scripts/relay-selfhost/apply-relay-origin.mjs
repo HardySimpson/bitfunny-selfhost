@@ -28,6 +28,22 @@ const UPSTREAM_HOST = 'remote.openbitfun.com';
 const UPSTREAM_HOST_ESCAPED = 'remote\\.openbitfun\\.com';
 const HOST_PATTERN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
+/**
+ * Files that must keep the upstream host as a contrast value rather than have it
+ * replaced: this tooling (which compares against it) and the release workflow
+ * (whose guard rejects an upstream host being compiled in). Rewriting them made
+ * a second run compare against the already-rewritten host, so `--check` passed
+ * over the wrong needle.
+ */
+const NEVER_REWRITE = [
+  'scripts/relay-selfhost/',
+  '.github/workflows/selfhost-release.yml',
+];
+
+function isExcluded(file) {
+  return NEVER_REWRITE.some((entry) => file === entry || file.startsWith(entry));
+}
+
 function fail(message) {
   console.error(`error: ${message}`);
   process.exit(1);
@@ -53,7 +69,8 @@ function findAffectedFiles() {
       if (error.status !== 1) throw error;
     }
     for (const line of out.split('\n')) {
-      if (line.trim()) files.add(line.trim());
+      const file = line.trim();
+      if (file && !isExcluded(file)) files.add(file);
     }
   }
   return [...files].sort();
