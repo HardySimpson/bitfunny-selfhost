@@ -136,14 +136,14 @@ test('never rewrites its own tooling or the release workflow guard', () => {
   const tooling = 'const UPSTREAM = "remote.openbitfun.com";\n';
   const guard = 'if [[ "$host" == "remote.openbitfun.com" ]]; then exit 1; fi\n';
   writeFileSync(join(root, 'scripts/relay-selfhost/keep.mjs'), tooling);
-  writeFileSync(join(root, '.github/workflows/selfhost-release.yml'), guard);
+  writeFileSync(join(root, '.github/workflows/release.yml'), guard);
   git('add', '-A');
   git('commit', '-qm', 'tooling');
 
   const applied = run(root, '--host', 'relay.corp.example.net');
   assert.equal(applied.status, 0, applied.stderr);
   assert.equal(readFileSync(join(root, 'scripts/relay-selfhost/keep.mjs'), 'utf8'), tooling);
-  assert.equal(readFileSync(join(root, '.github/workflows/selfhost-release.yml'), 'utf8'), guard);
+  assert.equal(readFileSync(join(root, '.github/workflows/release.yml'), 'utf8'), guard);
 
   // The guard still holds the upstream host on purpose, so --check must not
   // treat it as a missed rewrite.

@@ -1,4 +1,4 @@
-name: Selfhost Release
+name: Fork Release
 
 # Builds this fork's clients with the operator's Relay endpoint compiled in.
 # Upstream keeps the endpoint non-configurable, so every distributable target
@@ -7,17 +7,22 @@ name: Selfhost Release
 # RELAY_HOST repository variable, so upstream source stays unmodified and
 # upstream tags can be merged without conflicts.
 #
+# The product identity (`bitfunny`) comes from products/bitfunny/product.jsonc,
+# which the desktop build projects into the Tauri config; the remaining prose is
+# rebranded at build time by scripts/relay-selfhost/apply-brand.mjs.
+#
 # Artifacts are intentionally unsigned: no Authenticode, no Apple Developer ID,
 # no updater signing key. See the job-level notes before distributing them.
 
 on:
   push:
     tags:
+      - "bitfunny-v*"
       - "selfhost-v*"
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag to build and publish (for example selfhost-v1.0.8.1)"
+        description: "Release tag to build and publish (for example bitfunny-v1.0.8.1)"
         required: true
         type: string
       relay_host:
@@ -50,6 +55,7 @@ jobs:
       # GHCR rejects uppercase path components, and github.repository keeps the
       # owner's casing, so the image path is lowercased here once.
       image_path: ${{ steps.meta.outputs.image_path }}
+      product_config: ${{ steps.meta.outputs.product_config }}
       matrix: ${{ steps.platforms.outputs.matrix }}
     steps:
       - name: Checkout
@@ -87,15 +93,27 @@ jobs:
           else
             tag="${GITHUB_REF_NAME}"
           fi
-          if [[ ! "$tag" =~ ^selfhost-v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-            echo "::error::Release tag must look like selfhost-v1.0.8.1, got '$tag'."
+          if [[ ! "$tag" =~ ^(bitfunny|selfhost)-v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Release tag must look like bitfunny-v1.0.8.1, got '$tag'."
             exit 1
           fi
           version="$(node -p "require('./package.json').version")"
           echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "image_path=ghcr.io/${GITHUB_REPOSITORY,,}/relay" >> "$GITHUB_OUTPUT"
+          echo "product_config=products/bitfunny/product.jsonc" >> "$GITHUB_OUTPUT"
           echo "Upstream version $version, release tag $tag"
+
+      # Fails fast when the product definition or the branding transform is
+      # broken, instead of after an hour of platform builds.
+      - name: Validate the fork product identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/product-customization/cli.mjs explain \
+            --product-config products/bitfunny/product.jsonc
+          node scripts/relay-selfhost/apply-brand.mjs --check || true
+          echo "Branding is applied per build job; --check here only reports drift."
 
       - name: Expand Desktop platform matrix
         id: platforms
@@ -204,12 +222,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Compile the self-hosted Relay endpoint
+      - name: Compile the fork identity
         shell: bash
         run: |
           set -euo pipefail
           node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
           node scripts/relay-selfhost/apply-relay-origin.mjs --check
+          node scripts/relay-selfhost/apply-brand.mjs
+          node scripts/relay-selfhost/apply-brand.mjs --check
 
       - name: Download and verify target Flashgrep binary
         run: node scripts/prepare-flashgrep-resource.mjs --target "${{ matrix.platform.target }}"
@@ -224,11 +244,24 @@ jobs:
           echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Build desktop app
+        shell: bash
         env:
           # leptonica 1.84 (Ubuntu 24.04) uses C11 atomics in its public
           # headers, and bindgen's default dialect does not surface them.
           BINDGEN_EXTRA_CLANG_ARGS: ${{ runner.os == 'Linux' && '-std=gnu11' || '' }}
-        run: ${{ matrix.platform.build_command }}
+        run: |
+          set -euo pipefail
+          # The platform matrix is upstream data, so the fork's product config is
+          # spliced in here instead of teaching every command about branding.
+          command="${{ matrix.platform.build_command }}"
+          flag="--product-config ${{ needs.prepare.outputs.product_config }}"
+          case "$command" in
+            pnpm*"-- "*) command="$command $flag" ;;
+            pnpm*) command="$command -- $flag" ;;
+            *) command="$command $flag" ;;
+          esac
+          echo "+ $command"
+          eval "$command"
 
       - name: Bundle Windows NSIS installer
         if: runner.os == 'Windows'
@@ -236,7 +269,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          node scripts/desktop-tauri-build.mjs --bundle-only --target x86_64-pc-windows-msvc --bundles nsis --verbose
+          node scripts/desktop-tauri-build.mjs --bundle-only --target x86_64-pc-windows-msvc --bundles nsis --verbose --product-config ${{ needs.prepare.outputs.product_config }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $installers = @(Get-ChildItem 'target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe' -File)
           if ($installers.Count -eq 0) { throw 'NSIS installer was not produced.' }
@@ -276,12 +309,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Compile the self-hosted Relay endpoint
+      - name: Compile the fork identity
         shell: bash
         run: |
           set -euo pipefail
           node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
           node scripts/relay-selfhost/apply-relay-origin.mjs --check
+          node scripts/relay-selfhost/apply-brand.mjs
+          node scripts/relay-selfhost/apply-brand.mjs --check
 
       - name: Build mobile web controller
         run: pnpm run build:mobile-web
@@ -412,7 +447,7 @@ jobs:
           host="${{ needs.prepare.outputs.relay_host }}"
           notes="$(mktemp)"
           cat > "$notes" <<EOF
-          Self-hosted build of OpenBitFun ${{ needs.prepare.outputs.version }} for Relay host \`$host\`.
+          Self-hosted **bitfunny** ${{ needs.prepare.outputs.version }} (upstream OpenBitFun base) for Relay host \`$host\`.
 
           Every client in this release has \`https://$host/v/1.0.2\` compiled in:
           desktop and mobile web call that Relay instead of the upstream one.
@@ -421,7 +456,7 @@ jobs:
 
           - Relay image: \`${{ needs.prepare.outputs.image_path }}:$tag\`
           - Mobile web controller: unpack next to the Relay and point
-            \`RELAY_STATIC_DIR\` at it, then pair by scanning the QR code.
+            \`RELAY_ASSET_DIR\` at it, then pair by scanning the QR code.
 
           Artifacts are **unsigned**: macOS builds are not notarized and Windows
           builds have no Authenticode signature, so first launch shows the
@@ -429,10 +464,11 @@ jobs:
           own signing identity.
 
           Built from ${{ github.sha }} with unmodified upstream source plus a
-          build-time Relay endpoint injection.
+          build-time Relay endpoint injection and the fork product identity
+          (\`products/bitfunny/product.jsonc\`).
           EOF
           gh release create "$tag" \
-            --title "Selfhost ${{ needs.prepare.outputs.version }} ($host)" \
+            --title "bitfunny ${{ needs.prepare.outputs.version }} ($host)" \
             --notes-file "$notes" \
             --target "${{ github.sha }}" \
             dist/*

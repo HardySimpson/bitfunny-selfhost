@@ -37,6 +37,9 @@ const HOST_PATTERN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[
  */
 const NEVER_REWRITE = [
   'scripts/relay-selfhost/',
+  '.github/workflows/release.yml',
+  // The workflow was renamed from this path; keeping it here means an older
+  // branch still gets the guard left intact.
   '.github/workflows/selfhost-release.yml',
 ];
 
