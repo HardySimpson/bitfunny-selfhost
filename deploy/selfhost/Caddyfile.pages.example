@@ -1,0 +1,24 @@
+# Site block that publishes Runtime Pages on their own hostname.
+#
+# Pages content is public, Page sign-in is not, and the Relay refuses to start
+# unless the two live on different browser origins. Cookies ignore the port, so
+# splitting them by port would let page scripts read the sign-in cookie: the
+# content host really has to be a second name, with its own certificate.
+#
+# Append to the Caddyfile that already proxies /v/1.0.2/ for the Relay origin,
+# replace the hostname, then: caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+pages.teachoice.net {
+	handle_path /v/1.0.2/* {
+		reverse_proxy 127.0.0.1:19702 {
+			flush_interval -1
+		}
+	}
+
+	handle /v/1.0.2 {
+		redir * /v/1.0.2/ 308
+	}
+
+	handle {
+		respond "Not Found" 404
+	}
+}
