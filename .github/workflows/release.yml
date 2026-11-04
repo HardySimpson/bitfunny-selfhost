@@ -202,13 +202,33 @@ jobs:
           else
             APPINDICATOR_PKG=libayatana-appindicator3-dev
           fi
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config xdg-utils libglib2.0-dev libgtk-3-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-            fcitx5-frontend-gtk3 libxdo-dev "$WEBKIT_PKG" "$APPINDICATOR_PKG" \
-            librsvg2-dev patchelf fakeroot rpm \
-            libleptonica-dev libtesseract-dev tesseract-ocr tesseract-ocr-eng
+          # The runner resolves apt through /etc/apt/apt-mirrors.txt, and that
+          # mirror has been serving a jammy pocket where libunwind-dev has no
+          # candidate; that makes libgstreamer1.0-dev uninstallable even though
+          # the desktop build links gstreamer (src/apps/desktop/Cargo.toml).
+          # Fall back to the official archive instead of pinning a runner image.
+          install_desktop_deps() {
+            sudo apt-get install -y --no-install-recommends \
+              pkg-config xdg-utils libglib2.0-dev libgtk-3-dev \
+              libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+              gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+              fcitx5-frontend-gtk3 libxdo-dev "$WEBKIT_PKG" "$APPINDICATOR_PKG" \
+              librsvg2-dev patchelf fakeroot rpm \
+              libleptonica-dev libtesseract-dev tesseract-ocr tesseract-ocr-eng
+          }
+          if ! install_desktop_deps; then
+            echo "::warning::apt could not resolve the desktop dependencies; retrying against the official Ubuntu archive."
+            apt-cache policy libunwind-dev || true
+            apt-mark showhold || true
+            if [ "$(dpkg --print-architecture)" = "arm64" ]; then
+              MIRROR=http://ports.ubuntu.com/ubuntu-ports
+            else
+              MIRROR=http://archive.ubuntu.com/ubuntu
+            fi
+            sudo sh -c "printf 'deb %s jammy main restricted universe multiverse\\ndeb %s jammy-updates main restricted universe multiverse\\ndeb %s jammy-security main restricted universe multiverse\\n' $MIRROR $MIRROR $MIRROR > /etc/apt/sources.list.d/official-archive.list"
+            sudo apt-get update
+            install_desktop_deps
+          fi
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
