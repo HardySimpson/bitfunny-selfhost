@@ -29,6 +29,7 @@ function parseArgs(argv) {
     expectPages: 'any',
     jsonPath: '',
     corsOrigin: '',
+    pageAuthOrigin: '',
     timeoutMs: 15_000,
   };
   const take = (index, name) => {
@@ -42,6 +43,7 @@ function parseArgs(argv) {
       case '--expect-version': options.expectVersion = take(index + 1, '--expect-version'); index += 1; break;
       case '--expect-pages': options.expectPages = take(index + 1, '--expect-pages'); index += 1; break;
       case '--cors-origin': options.corsOrigin = take(index + 1, '--cors-origin'); index += 1; break;
+      case '--page-auth-origin': options.pageAuthOrigin = take(index + 1, '--page-auth-origin'); index += 1; break;
       case '--json': options.jsonPath = take(index + 1, '--json'); index += 1; break;
       default: throw new Error(`unknown argument: ${argv[index]}`);
     }
@@ -49,6 +51,9 @@ function parseArgs(argv) {
   if (!options.baseUrl) throw new Error('--base-url is required (or set RELAY_BASE_URL)');
   if (!['any', 'disabled', 'enabled'].includes(options.expectPages)) {
     throw new Error('--expect-pages must be one of any, disabled, enabled');
+  }
+  if (options.expectPages === 'enabled' && !options.pageAuthOrigin) {
+    throw new Error('--expect-pages enabled requires --page-auth-origin (for example https://auth.example.com)');
   }
   return options;
 }
@@ -78,6 +83,37 @@ function urlFor(base, pathAndQuery) {
   target.pathname = `${prefix}${path}` || '/';
   target.search = query ? `?${query}` : '';
   return target;
+}
+
+/**
+ * Sends a GET with a caller-chosen Host header.
+ *
+ * fetch() refuses to set Host (a forbidden header), yet the Relay routes Page
+ * sign-in by host, so any assertion on the isolated auth origin has to use the
+ * raw transport.
+ */
+function requestWithHost(base, path, host, options) {
+  return new Promise((resolve, reject) => {
+    const target = urlFor(base, path);
+    const transport = target.protocol === 'https:' ? https : http;
+    const request = transport.request({
+      protocol: target.protocol,
+      hostname: target.hostname,
+      port: target.port || (target.protocol === 'https:' ? 443 : 80),
+      path: `${target.pathname}${target.search}`,
+      method: 'GET',
+      timeout: options.timeoutMs,
+      headers: { Host: host },
+    }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { body += chunk; });
+      response.on('end', () => { clearTimeout(timer); resolve({ status: response.statusCode, headers: response.headers, body }); });
+    });
+    const timer = setTimeout(() => request.destroy(new Error('host-routed request timed out')), options.timeoutMs);
+    request.on('error', (error) => { clearTimeout(timer); reject(error); });
+    request.end();
+  });
 }
 
 async function request(base, path, { method = 'GET', headers = {} } = {}, options) {
@@ -273,16 +309,28 @@ function buildChecks(options, base) {
 
   checks.push(check('pages-state', 'Published Pages behave as configured', async () => {
     const { response, body } = await request(base, '/p/acceptance-probe', {}, options);
-    const disabled = response.status === 503;
+    // The Relay answers 503 with this exact refusal while Pages are disabled, so
+    // the status alone is not enough to prove the feature is on: any unrelated
+    // 404 would look enabled.
+    const disabled = response.status === 503 && /isolated public and sign-in origins/.test(body);
     if (options.expectPages === 'disabled') {
       return disabled
         ? { ok: true, detail: '503 as configured (isolated origins not set)' }
-        : { ok: false, detail: `expected 503, got ${response.status}` };
+        : { ok: false, detail: `expected the 503 refusal, got ${response.status}: ${body.slice(0, 80)}` };
     }
     if (options.expectPages === 'enabled') {
-      return disabled
-        ? { ok: false, detail: `still 503: ${body.slice(0, 80)}` }
-        : { ok: true, detail: `status ${response.status}` };
+      if (disabled) return { ok: false, detail: `still 503: ${body.slice(0, 80)}` };
+      // The sign-in client is only mounted when Page sign-in is configured, and
+      // it is host-scoped to the isolated auth origin.
+      const auth = new URL(options.pageAuthOrigin);
+      const script = await requestWithHost(base, '/api/page-auth/client.js', auth.host, options);
+      if (script.status !== 200) {
+        return { ok: false, detail: `page-auth client for ${auth.host} returned ${script.status}` };
+      }
+      if (!/javascript|ecmascript/i.test(script.headers['content-type'] ?? '')) {
+        return { ok: false, detail: `page-auth client content-type was ${script.headers['content-type']}` };
+      }
+      return { ok: true, detail: `page route ${response.status}, sign-in client served on ${auth.origin}` };
     }
     return disabled
       ? { warn: true, detail: 'Pages disabled (needs its own public and sign-in origin)' }
