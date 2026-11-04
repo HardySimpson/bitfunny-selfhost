@@ -347,7 +347,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
+          # Staged outside `dist`: the frontend build writes its own output
+          # there, and uploading that shared directory once pushed thousands of
+          # asset files into the release (GitHub caps 1000 assets per release).
+          mkdir -p installers
           # `target/.product-cache` starts with a dot, and upload-artifact's glob
           # skips hidden entries, so the installers are copied out of the build
           # tree into a plain directory first. find(1) has no such blind spot.
@@ -358,8 +361,8 @@ jobs:
           find target -type f -path '*/bundle/*' \
             \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \
                -o -name '*.AppImage' -o -name '*.exe' \) \
-            -exec cp -v {} dist/ \;
-          ls -l dist
+            -exec cp -v {} installers/ \;
+          ls -l installers
 
       - name: Upload desktop artifacts
         uses: actions/upload-artifact@v6
@@ -367,7 +370,7 @@ jobs:
           name: desktop-${{ matrix.platform.name }}
           if-no-files-found: error
           retention-days: 14
-          path: dist/**/*
+          path: installers/**/*
 
   # ── Browser controller for phones (no install needed) ──────────────
   mobile-web:
@@ -557,11 +560,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
-          find artifacts -type f -print0 | while IFS= read -r -d '' file; do
-            cp -f "$file" "dist/$(basename "$file")"
-          done
-          ls -la dist
+          mkdir -p release-assets
+          # Only the files a release should carry, whatever else the platform
+          # artifacts happen to contain.
+          find artifacts -type f \
+            \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \
+               -o -name '*.AppImage' -o -name 'mobile-web-*.tar.gz' \
+               -o -name 'relay-image-*.tar.gz' \) \
+            -exec cp -f {} release-assets/ \;
+          ls -la release-assets
 
       - name: Verify the required artifacts exist
         shell: bash
@@ -570,7 +577,7 @@ jobs:
           missing=0
           for pattern in "*.exe" "*.dmg" "*.deb" "*.rpm" "*.AppImage" \
             "mobile-web-*.tar.gz" "relay-image-*.tar.gz"; do
-            if ! compgen -G "dist/$pattern" >/dev/null; then
+            if ! compgen -G "release-assets/$pattern" >/dev/null; then
               echo "::error::missing required artifact matching $pattern"
               missing=1
             fi
@@ -581,7 +588,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd dist
+          cd release-assets
           find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\0' \
             | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -629,4 +636,4 @@ jobs:
             --title "bitfunny ${{ needs.prepare.outputs.version }} ($host)" \
             --notes-file "$notes" \
             "${target[@]}" \
-            dist/*
+            release-assets/*
