@@ -289,10 +289,14 @@ jobs:
           # `target/.product-cache` starts with a dot, and upload-artifact's glob
           # skips hidden entries, so the installers are copied out of the build
           # tree into a plain directory first. find(1) has no such blind spot.
-          find target -type f \
-            \( -name '*.dmg' -o -name '*.exe' -o -name '*.deb' \
-               -o -name '*.rpm' -o -name '*.AppImage' \) \
-            -path '*/release/*' -exec cp -v {} dist/ \;
+          #
+          # Only bundle output counts: `*/release/*` also holds hundreds of
+          # build-script and helper binaries, which once turned a 109 MB
+          # installer into a 383 MB artifact that could not be downloaded.
+          find target -type f -path '*/bundle/*' \
+            \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \
+               -o -name '*.AppImage' -o -name '*.exe' \) \
+            -exec cp -v {} dist/ \;
           ls -l dist
 
       - name: Upload desktop artifacts
@@ -466,10 +470,23 @@ jobs:
     runs-on: ubuntu-latest
     needs: [prepare, desktop, mobile-web, relay-image, controller-integration]
     steps:
-      - name: Download all artifacts
+      - name: Download platform artifacts
         uses: actions/download-artifact@v6
         with:
           path: artifacts
+          pattern: desktop-*
+
+      - name: Download controller artifact
+        uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+          pattern: mobile-web
+
+      - name: Download relay artifact
+        uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+          pattern: relay-image
 
       - name: Flatten artifacts
         shell: bash
