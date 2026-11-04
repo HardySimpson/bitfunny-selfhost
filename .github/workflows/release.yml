@@ -223,7 +223,7 @@ jobs:
           # include when the header needs it; the version that already declares
           # it is left alone.
           LEPT_ENV=/usr/include/leptonica/environ.h
-          if grep -q 'atomic_int' "$LEPT_ENV" 2>/dev/null && ! grep -q 'stdatomic\.h' "$LEPT_ENV"; then
+          if grep -q 'atomic_int' "$LEPT_ENV" 2>/dev/null && ! head -n 2 "$LEPT_ENV" | grep -q 'stdatomic\.h'; then
             sudo sed -i '1i #include <stdatomic.h>' "$LEPT_ENV"
             echo "::notice::patched $LEPT_ENV with the missing <stdatomic.h> include"
           fi
