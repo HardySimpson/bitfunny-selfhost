@@ -471,6 +471,36 @@ jobs:
             tests/device-compatibility.test.mjs \
             tests/browser-account.test.mjs
 
+  # ── Relay runtime tests ────────────────────────────────────────────
+  # The image build only compiles the Relay, so its own suite (accounts,
+  # devices, RPC routing, Page publishing and the origin isolation that Pages
+  # depend on) would otherwise never run and a regression would first appear in
+  # production. Publishing waits on this job.
+  relay-tests:
+    name: Relay tests
+    runs-on: ubuntu-24.04
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # Only the registry is cached: a workspace `target` cache for this crate
+      # graph is several gigabytes and restores slower than it saves.
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: relay-tests-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: relay-tests-${{ runner.os }}-
+
+      - name: Run relay tests
+        run: cargo test -p openbitfun-relay-service --no-fail-fast
+
   # ── Relay image built from this fork's source ──────────────────────
   relay-image:
     name: Relay Image
@@ -533,7 +563,7 @@ jobs:
   release:
     name: Publish Release
     runs-on: ubuntu-latest
-    needs: [prepare, desktop, mobile-web, relay-image, controller-integration]
+    needs: [prepare, desktop, mobile-web, relay-image, controller-integration, relay-tests]
     # A filtered platform run is a build probe, not a release. Tag pushes carry
     # no inputs at all, so the check has to treat "unset" as "publish".
     if: ${{ !github.event.inputs.platforms }}
