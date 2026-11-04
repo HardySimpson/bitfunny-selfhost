@@ -202,14 +202,12 @@ jobs:
           else
             APPINDICATOR_PKG=libayatana-appindicator3-dev
           fi
-          # libgstreamer1.0-dev depends on libunwind-dev, which pins
-          # libunwind8 to one exact version. The runner image ships a newer
-          # libunwind8, so a plain install cannot resolve the downgrade and apt
-          # reports "held broken packages" without naming the cause. Allow the
-          # downgrade, and only then question the mirror.
-          APT_FLAGS=()
+          # libgstreamer1.0-dev depends on libunwind-dev. Images that also ship
+          # LLVM's libunwind-14-dev cannot have both (same headers, same
+          # soname), and apt reports that only as "held broken packages", so
+          # drop the LLVM copy when the plain install cannot be solved.
           install_desktop_deps() {
-            sudo apt-get install -y --no-install-recommends "${APT_FLAGS[@]}" \
+            sudo apt-get install -y --no-install-recommends \
               pkg-config xdg-utils libglib2.0-dev libgtk-3-dev \
               libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
               gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
@@ -218,22 +216,28 @@ jobs:
               libleptonica-dev libtesseract-dev tesseract-ocr tesseract-ocr-eng
           }
           if ! install_desktop_deps; then
-            echo "::warning::desktop dependencies need a libunwind8 downgrade; retrying with downgrades allowed."
-            dpkg -l | grep -E 'libunwind|liblzma' || true
-            apt-cache policy libunwind8 libunwind-dev liblzma-dev || true
-            APT_FLAGS=(--allow-downgrades --allow-change-held-packages)
-            if ! install_desktop_deps; then
-              echo "::warning::still unresolvable; retrying against the official Ubuntu archive."
-              if [ "$(dpkg --print-architecture)" = "arm64" ]; then
-                MIRROR=http://ports.ubuntu.com/ubuntu-ports
-              else
-                MIRROR=http://archive.ubuntu.com/ubuntu
-              fi
-              sudo sh -c "printf 'deb %s jammy main restricted universe multiverse\\ndeb %s jammy-updates main restricted universe multiverse\\ndeb %s jammy-security main restricted universe multiverse\\n' $MIRROR $MIRROR $MIRROR > /etc/apt/sources.list.d/official-archive.list"
-              sudo apt-get update
-              install_desktop_deps
-            fi
+            echo "::warning::retrying after removing the conflicting LLVM libunwind-14-dev."
+            sudo apt-get install -y --no-install-recommends libunwind-dev libunwind-14-dev-
+            install_desktop_deps
           fi
+
+      # tesseract-sys runs bindgen against the tesseract/leptonica headers, and
+      # its failure ("libclang error") hides clang's own diagnostic. Parse the
+      # same header here so a broken toolchain shows up as readable output.
+      - name: Probe the bindgen toolchain
+        if: runner.os == 'Linux'
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          clang --version | head -2
+          ls /usr/lib/llvm-*/lib/libclang.so* 2>/dev/null | head -3
+          dpkg -s libleptonica-dev libtesseract-dev 2>/dev/null | grep -E '^(Package|Version):'
+          printf '#include <tesseract/capi.h>\n' > /tmp/probe.h
+          for MODE in c c++; do
+            echo "== clang -x $MODE =="
+            clang -fsyntax-only -x "$MODE" /tmp/probe.h 2>&1 | head -8
+          done
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v5
