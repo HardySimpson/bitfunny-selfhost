@@ -158,6 +158,20 @@ jobs:
         shell: bash
         run: git config --global core.autocrlf false
 
+      # Bundling the AppImage needs room for a squashfs of the whole app on top
+      # of the Rust target directory, and the stock image does not keep that
+      # much free. These SDKs are unrelated to this build.
+      - name: Free disk space (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup || true
+          sudo apt-get clean
+          df -h /
+
       - name: Checkout
         uses: actions/checkout@v5
 
