@@ -590,6 +590,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # This job only handles artifacts, so there is no checkout to infer the
+          # repository from and every gh call would shell out to git and fail.
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           tag="${{ needs.prepare.outputs.release_tag }}"
@@ -616,8 +619,14 @@ jobs:
           build-time Relay endpoint injection and the fork product identity
           (\`products/bitfunny/product.jsonc\`).
           EOF
+          # A tag-triggered run already has its tag, and --target makes gh look
+          # for a local repository that this job never created.
+          target=()
+          if ! gh api "repos/${{ github.repository }}/git/ref/tags/$tag" >/dev/null 2>&1; then
+            target=(--target "${{ github.sha }}")
+          fi
           gh release create "$tag" \
             --title "bitfunny ${{ needs.prepare.outputs.version }} ($host)" \
             --notes-file "$notes" \
-            --target "${{ github.sha }}" \
+            "${target[@]}" \
             dist/*
