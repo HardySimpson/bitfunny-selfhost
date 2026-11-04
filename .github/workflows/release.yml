@@ -152,10 +152,6 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(needs.prepare.outputs.matrix) }}
-    # A platform that cannot build must not block the platforms that can: the
-    # release gate below asserts the artifacts this fork actually needs, so a
-    # silent disappearance is still caught.
-    continue-on-error: true
     steps:
       - name: Preserve source bytes on Windows
         if: runner.os == 'Windows'
@@ -552,7 +548,8 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          for pattern in "*.exe" "*.dmg" "mobile-web-*.tar.gz" "relay-image-*.tar.gz"; do
+          for pattern in "*.exe" "*.dmg" "*.deb" "*.rpm" "*.AppImage" \
+            "mobile-web-*.tar.gz" "relay-image-*.tar.gz"; do
             if ! compgen -G "dist/$pattern" >/dev/null; then
               echo "::error::missing required artifact matching $pattern"
               missing=1
