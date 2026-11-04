@@ -1,24 +1,50 @@
-# Site block that publishes Runtime Pages on their own hostname.
+# Site block that publishes Runtime Pages on their own origin.
 #
 # Pages content is public, Page sign-in is not, and the Relay refuses to start
 # unless the two live on different browser origins. Cookies ignore the port, so
 # splitting them by port would let page scripts read the sign-in cookie: the
 # content host really has to be a second name, with its own certificate.
 #
-# Append to the Caddyfile that already proxies /v/1.0.2/ for the Relay origin,
-# replace the hostname, then: caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-pages.teachoice.net {
+# Two shapes work:
+#
+#   1. A dedicated subdomain (cleanest): content on pages.example.com, sign-in
+#      on the Relay origin www.example.com.
+#   2. A name that already resolves to this box and is *not* the Relay origin,
+#      for instance the bare domain when the Relay lives on www. Nothing else
+#      has to change, so this is what a single-certificate deployment uses.
+#
+# Whichever you pick, do not let that host also serve the phone controller: the
+# controller only accepts the Relay origin it was built against, so opening it
+# on the content origin greys out pairing with "open this page from the official
+# Relay". Keep the controller on the Relay origin and redirect everything else.
+#
+# Append next to the site block that already proxies /v/1.0.2/ for the Relay,
+# replace the hostnames, then:
+#   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+#   caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+#
+# Matching Relay environment (see compose.pages.yml):
+#   RELAY_PAGE_PUBLIC_ORIGIN=https://pages.example.com
+#   RELAY_PAGE_PUBLIC_BASE_URL=https://pages.example.com/v/1.0.2
+#   RELAY_PAGE_AUTH_BASE_URL=https://www.example.com/v/1.0.2
+#   RELAY_CORS_ALLOW_ORIGINS=https://www.example.com,https://pages.example.com
+pages.example.com {
+	# The controller and its hashed assets stay on the Relay origin, so an
+	# operator who pastes a controller URL here still gets working pairing.
+	@controller path /v/1.0.2 /v/1.0.2/ /v/1.0.2/assets/* /v/1.0.2/brand/* /v/1.0.2/favicon.ico
+	handle @controller {
+		redir https://www.example.com{uri} permanent
+	}
+
+	# Everything else under the prefix is Page content plus the Pages APIs. The
+	# prefix is stripped because the Relay serves these routes from its root.
 	handle_path /v/1.0.2/* {
 		reverse_proxy 127.0.0.1:19702 {
 			flush_interval -1
 		}
 	}
 
-	handle /v/1.0.2 {
-		redir * /v/1.0.2/ 308
-	}
-
 	handle {
-		respond "Not Found" 404
+		redir https://www.example.com{uri} permanent
 	}
 }

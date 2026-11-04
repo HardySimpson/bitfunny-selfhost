@@ -12,6 +12,9 @@
  *   node scripts/relay-selfhost/accept-relay.mjs --base-url https://relay.example.com/v/1.0.2
  *   node scripts/relay-selfhost/accept-relay.mjs --base-url http://127.0.0.1:19702 --expect-pages disabled
  *   node scripts/relay-selfhost/accept-relay.mjs --base-url ... --json evidence.json
+ *   node scripts/relay-selfhost/accept-relay.mjs --base-url https://www.example.com/v/1.0.2 \
+ *     --expect-pages enabled --page-auth-origin https://www.example.com \
+ *     --page-public-origin https://example.com
  *
  * Exit status is 1 when any check fails. `warn` results (Pages disabled by
  * configuration, for instance) do not fail the run but are reported.
@@ -30,6 +33,7 @@ function parseArgs(argv) {
     jsonPath: '',
     corsOrigin: '',
     pageAuthOrigin: '',
+    pagePublicOrigin: '',
     timeoutMs: 15_000,
   };
   const take = (index, name) => {
@@ -44,6 +48,7 @@ function parseArgs(argv) {
       case '--expect-pages': options.expectPages = take(index + 1, '--expect-pages'); index += 1; break;
       case '--cors-origin': options.corsOrigin = take(index + 1, '--cors-origin'); index += 1; break;
       case '--page-auth-origin': options.pageAuthOrigin = take(index + 1, '--page-auth-origin'); index += 1; break;
+      case '--page-public-origin': options.pagePublicOrigin = take(index + 1, '--page-public-origin'); index += 1; break;
       case '--json': options.jsonPath = take(index + 1, '--json'); index += 1; break;
       default: throw new Error(`unknown argument: ${argv[index]}`);
     }
@@ -82,6 +87,15 @@ function urlFor(base, pathAndQuery) {
   const target = new URL(base.toString());
   target.pathname = `${prefix}${path}` || '/';
   target.search = query ? `?${query}` : '';
+  return target;
+}
+
+/** Re-points the Relay prefix at another origin that serves the Pages content. */
+function urlOnOrigin(base, origin) {
+  const target = new URL(base.toString());
+  const other = new URL(origin);
+  target.protocol = other.protocol;
+  target.host = other.host;
   return target;
 }
 
@@ -330,7 +344,31 @@ function buildChecks(options, base) {
       if (!/javascript|ecmascript/i.test(script.headers['content-type'] ?? '')) {
         return { ok: false, detail: `page-auth client content-type was ${script.headers['content-type']}` };
       }
-      return { ok: true, detail: `page route ${response.status}, sign-in client served on ${auth.origin}` };
+      // The content origin is a separate host in every real deployment, so
+      // checking only the Relay origin would leave the public half untested.
+      const details = [`page route ${response.status}`, `sign-in client served on ${auth.origin}`];
+      if (options.pagePublicOrigin) {
+        const publicOrigin = new URL(options.pagePublicOrigin);
+        const publicBase = urlOnOrigin(base, options.pagePublicOrigin);
+        const content = await request(publicBase, '/p/acceptance-probe', {}, options);
+        if (content.response.status === 503 && /isolated public and sign-in origins/.test(content.body)) {
+          return { ok: false, detail: `content origin ${publicBase.origin} refuses Page content (503)` };
+        }
+        const preflight = await request(base, '/api/pages/acceptance-probe', {
+          method: 'OPTIONS',
+          headers: {
+            Origin: publicOrigin.origin,
+            'Access-Control-Request-Method': 'GET',
+          },
+        }, options);
+        const allow = preflight.response.headers.get('access-control-allow-origin');
+        if (allow !== publicOrigin.origin) {
+          return { ok: false, detail: `CORS for ${publicOrigin.origin} was ${allow ?? 'absent'}` };
+        }
+        details.push(`content on ${publicBase.origin} -> ${content.response.status}`);
+        details.push(`preflight allows ${allow}`);
+      }
+      return { ok: true, detail: details.join(', ') };
     }
     return disabled
       ? { warn: true, detail: 'Pages disabled (needs its own public and sign-in origin)' }
