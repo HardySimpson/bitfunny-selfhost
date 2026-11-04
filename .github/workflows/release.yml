@@ -217,6 +217,18 @@ jobs:
             install_desktop_deps
           fi
 
+          # leptonica 1.84 headers use atomic_int without including
+          # <stdatomic.h>, so leptonica-sys fails in bindgen with "unknown type
+          # name 'atomic_int'" before any of our code compiles. Add the missing
+          # include when the header needs it; the version that already declares
+          # it is left alone.
+          LEPT_ENV=/usr/include/leptonica/environ.h
+          if grep -q 'atomic_int' "$LEPT_ENV" 2>/dev/null && ! grep -q 'stdatomic\.h' "$LEPT_ENV"; then
+            sudo sed -i '1i #include <stdatomic.h>' "$LEPT_ENV"
+            echo "::notice::patched $LEPT_ENV with the missing <stdatomic.h> include"
+          fi
+          head -3 "$LEPT_ENV" 2>/dev/null || true
+
       # tesseract-sys runs bindgen against the tesseract/leptonica headers, and
       # its failure ("libclang error") hides clang's own diagnostic. Parse the
       # same header here so a broken toolchain shows up as readable output.
@@ -290,12 +302,6 @@ jobs:
 
       - name: Build desktop app
         shell: bash
-        env:
-          # leptonica 1.84 (Ubuntu 24.04) declares its atomics as `atomic_int`
-          # but only pulls in <stdatomic.h> when its own configure probe found
-          # it, which bindgen never runs. Force the dialect and the header so the
-          # bindings do not fail on an otherwise healthy toolchain.
-          BINDGEN_EXTRA_CLANG_ARGS: ${{ runner.os == 'Linux' && '-std=gnu11 -include stdatomic.h' || '' }}
         run: |
           set -euo pipefail
           # The platform matrix is upstream data, so the fork's product config is
