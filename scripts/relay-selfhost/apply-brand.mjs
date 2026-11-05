@@ -66,6 +66,12 @@ const RULES = [
   // Everything the desktop UI and the phone controller say about themselves.
   { glob: 'src/web-ui/src/locales/', kind: 'branded-text' },
   { glob: 'src/mobile-web/src/', kind: 'branded-text' },
+  // The native apps show their own label on the home screen. Only the label
+  // lines are rewritten: package ids, bundle ids and HarmonyOS module names are
+  // product identity and have to stay stable for upgrades.
+  { path: 'src/apps/mobile/android/app/src/main/res/values/strings.xml', kind: 'branded-lines', line: /<string name="app_name">/ },
+  { path: 'src/apps/mobile/ios/OpenBitFun/Info.plist', kind: 'branded-lines', line: /<string>OpenBitFun<\/string>/ },
+  { path: 'src/apps/mobile/harmonyos/AppScope/resources/base/element/string.json', kind: 'branded-text' },
 ];
 
 /** Text files that may carry branded prose, used by the glob rules. */

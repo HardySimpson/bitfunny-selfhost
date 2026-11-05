@@ -471,6 +471,125 @@ jobs:
             tests/device-compatibility.test.mjs \
             tests/browser-account.test.mjs
 
+  # ── Native mobile clients ──────────────────────────────────────────
+  # Both are unsigned on purpose: the APK carries the standard Android debug
+  # keystore, and the IPA is built with signing disabled so it can only be
+  # installed after a tool such as Sideloadly re-signs it. The operator accepted
+  # the warning, not a working App Store or Play pipe.
+  android-apk:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Apply the fork identity
+        run: |
+          set -euo pipefail
+          node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
+          node scripts/relay-selfhost/apply-brand.mjs
+          node scripts/relay-selfhost/apply-relay-origin.mjs --check
+
+      - name: Stamp the release version
+        run: |
+          node scripts/relay-selfhost/stamp-mobile-version.mjs \
+            --platform android --version "${{ needs.prepare.outputs.version }}"
+
+      # The runner image ships an SDK, but not necessarily the platform this
+      # build compiles against, so the packages are installed explicitly.
+      - name: Install the required SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager="$(ls -d "$sdk"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
+          test -n "$manager"
+          yes | "$manager" --licenses >/dev/null 2>&1 || true
+          "$manager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Build the APK
+        working-directory: src/apps/mobile/android
+        run: ./gradlew :app:assembleDebug --no-daemon --console=plain
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-apk
+          if-no-files-found: error
+          retention-days: 14
+          path: src/apps/mobile/android/app/build/outputs/apk/debug/*.apk
+
+  ios-ipa:
+    name: iOS IPA (unsigned)
+    # The Xcode project links the Kotlin framework through an XCFramework that
+    # only builds on macOS, so this cannot run on the Linux runners.
+    runs-on: macos-14
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Apply the fork identity
+        run: |
+          set -euo pipefail
+          node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
+          node scripts/relay-selfhost/apply-brand.mjs
+          node scripts/relay-selfhost/apply-relay-origin.mjs --check
+
+      - name: Stamp the release version
+        run: |
+          node scripts/relay-selfhost/stamp-mobile-version.mjs \
+            --platform ios --version "${{ needs.prepare.outputs.version }}"
+
+      # Xcode links an existing XCFramework and never rebuilds Kotlin, so the
+      # shared core has to be produced first or the app target fails to link.
+      - name: Build the shared Kotlin framework
+        working-directory: src/apps/mobile/shared
+        run: ./gradlew :core-feature:assembleOpenBitFunMobileCoreDebugXCFramework --no-daemon --console=plain
+
+      - name: Build the app without signing
+        working-directory: src/apps/mobile/ios
+        run: |
+          set -euo pipefail
+          xcodebuild -project OpenBitFun.xcodeproj -scheme OpenBitFun \
+            -configuration Debug -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package the unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.prepare.outputs.version }}"
+          app="$(find src/apps/mobile/ios/build -maxdepth 4 -name 'OpenBitFun.app' -type d | head -1)"
+          test -n "$app"
+          rm -rf out
+          mkdir -p out/Payload
+          cp -R "$app" out/Payload/
+          (cd out && zip -qry "bitfunny-${version}-ios-unsigned.ipa" Payload)
+          ls -lh out/*.ipa
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-ipa
+          if-no-files-found: error
+          retention-days: 14
+          path: out/*.ipa
+
   # ── Relay runtime tests ────────────────────────────────────────────
   # The image build only compiles the Relay, so its own suite (accounts,
   # devices, RPC routing, Page publishing and the origin isolation that Pages
@@ -563,7 +682,7 @@ jobs:
   release:
     name: Publish Release
     runs-on: ubuntu-latest
-    needs: [prepare, desktop, mobile-web, relay-image, controller-integration, relay-tests]
+    needs: [prepare, desktop, mobile-web, relay-image, controller-integration, relay-tests, android-apk, ios-ipa]
     # A filtered platform run is a build probe, not a release. Tag pushes carry
     # no inputs at all, so the check has to treat "unset" as "publish".
     if: ${{ !github.event.inputs.platforms }}
@@ -586,6 +705,12 @@ jobs:
           path: artifacts
           pattern: relay-image
 
+      - name: Download mobile artifacts
+        uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+          pattern: "{android-apk,ios-ipa}"
+
       - name: Flatten artifacts
         shell: bash
         run: |
@@ -595,8 +720,8 @@ jobs:
           # artifacts happen to contain.
           find artifacts -type f \
             \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \
-               -o -name '*.AppImage' -o -name 'mobile-web-*.tar.gz' \
-               -o -name 'relay-image-*.tar.gz' \) \
+               -o -name '*.AppImage' -o -name '*.apk' -o -name '*.ipa' \
+               -o -name 'mobile-web-*.tar.gz' -o -name 'relay-image-*.tar.gz' \) \
             -exec cp -f {} release-assets/ \;
           ls -la release-assets
 
@@ -605,7 +730,7 @@ jobs:
         run: |
           set -euo pipefail
           missing=0
-          for pattern in "*.exe" "*.dmg" "*.deb" "*.rpm" "*.AppImage" \
+          for pattern in "*.exe" "*.dmg" "*.deb" "*.rpm" "*.AppImage" "*.apk" "*.ipa" \
             "mobile-web-*.tar.gz" "relay-image-*.tar.gz"; do
             if ! compgen -G "release-assets/$pattern" >/dev/null; then
               echo "::error::missing required artifact matching $pattern"
@@ -644,6 +769,8 @@ jobs:
           and GitHub sign-in keep working.
 
           - Relay image: \`${{ needs.prepare.outputs.image_path }}:$tag\`
+          - Android: debug-keystore APK, install with "unknown sources" allowed
+          - iOS: unsigned IPA for a re-signing tool (Sideloadly, AltStore)
           - Mobile web controller: unpack next to the Relay and point
             \`RELAY_ASSET_DIR\` at it, then pair by scanning the QR code.
 
