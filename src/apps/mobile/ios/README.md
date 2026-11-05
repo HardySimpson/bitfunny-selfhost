@@ -59,7 +59,7 @@ export JAVA_HOME="/Applications/DevEco-Studio.app/Contents/jbr/Contents/Home"
 export PATH="$JAVA_HOME/bin:$PATH"
 export DEVELOPER_DIR="$HOME/Downloads/Xcode.app/Contents/Developer"
 cd ../shared
-./gradlew :core-feature:assembleOpenBitFunMobileCoreDebugXCFramework
+./gradlew :core-feature:assembleOpenBitFunMobileCoreXCFramework
 ```
 
 The shell includes both product surfaces already: Local opens the HarmonyOS

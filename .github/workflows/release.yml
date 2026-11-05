@@ -558,7 +558,18 @@ jobs:
       # shared core has to be produced first or the app target fails to link.
       - name: Build the shared Kotlin framework
         working-directory: src/apps/mobile/shared
-        run: ./gradlew :core-feature:assembleOpenBitFunMobileCoreDebugXCFramework --no-daemon --console=plain
+        run: ./gradlew :core-feature:assembleOpenBitFunMobileCoreXCFramework --no-daemon --console=plain
+
+      - name: Check the framework landed where Xcode looks
+        shell: bash
+        run: |
+          set -euo pipefail
+          path="src/apps/mobile/shared/core-feature/build/XCFrameworks/debug/OpenBitFunMobileCore.xcframework"
+          test -d "$path" || {
+            echo "::error::the Kotlin framework is not at $path; Xcode would fail to link"
+            find src/apps/mobile/shared/core-feature/build -maxdepth 3 -name '*.xcframework' || true
+            exit 1
+          }
 
       - name: Build the app without signing
         working-directory: src/apps/mobile/ios
