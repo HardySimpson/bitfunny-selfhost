@@ -1,0 +1,22 @@
+# Overlay that enables published Pages on the Relay.
+#
+#   docker compose -f compose.yml -f compose.pages.yml up -d
+#
+# Requirements, all enforced by the Relay itself:
+#   - RELAY_PAGE_PUBLIC_BASE_URL and RELAY_PAGE_AUTH_BASE_URL must be set
+#     together; setting only one makes the server exit at startup.
+#   - they must be different origins: content is public, sign-in is isolated.
+#     Point the auth origin at a hostname that is not the content one.
+#
+# Both are given explicitly instead of being derived from RELAY_PUBLIC_ORIGIN:
+# deriving them yields the same origin for content and sign-in whenever the
+# Relay origin also serves Pages, which the Relay refuses to start with. Their
+# values carry the versioned prefix because that is the path clients use.
+name: selfhost-relay
+
+services:
+  relay:
+    environment:
+      RELAY_PAGE_PUBLIC_BASE_URL: "${RELAY_PAGE_PUBLIC_BASE_URL:?Set RELAY_PAGE_PUBLIC_BASE_URL, for example https://pages.example.com/v/1.0.2}"
+      RELAY_PAGE_AUTH_BASE_URL: "${RELAY_PAGE_AUTH_BASE_URL:?Set RELAY_PAGE_AUTH_BASE_URL, for example https://www.example.com/v/1.0.2}"
+      RELAY_CORS_ALLOW_ORIGINS: "${RELAY_PUBLIC_ORIGIN:?Set RELAY_PUBLIC_ORIGIN},${RELAY_PAGE_PUBLIC_ORIGIN:?Set RELAY_PAGE_PUBLIC_ORIGIN}"

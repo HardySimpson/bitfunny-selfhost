@@ -1,0 +1,67 @@
+# Self-hosted Relay for a fork whose clients are built against this host.
+#
+# Unlike deploy/relay-v1 (the upstream operator template), this project runs a
+# single private Relay on one box behind an existing reverse proxy:
+#
+#   - the image comes from this fork's own release, or is built locally
+#   - only the versioned /v/1.0.2/ prefix is exposed, through the proxy
+#   - the Relay listens on loopback only (`RELAY_LISTEN_ADDR`), so the proxy is
+#     always its immediate peer and the client address is the one the proxy
+#     wrote
+#
+# Published Pages stay disabled in this file on purpose. They need two distinct
+# origins (content and sign-in), and upstream refuses to start when only one is
+# set, so they live in compose.pages.yml:
+#
+#   docker compose -f compose.yml -f compose.pages.yml up -d
+name: selfhost-relay
+
+services:
+  relay:
+    image: ${RELAY_IMAGE:?Set RELAY_IMAGE, for example selfhost-relay:1.0.8}
+    container_name: selfhost-relay
+    network_mode: host
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    # Sized for a 2 vCPU / 2 GiB box shared with other services, which is the
+    # common cheap-VPS shape. Raise both on a bigger host.
+    cpus: "2"
+    mem_limit: 900m
+    pids_limit: 256
+    ulimits:
+      nofile:
+        soft: 16384
+        hard: 16384
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    environment:
+      RELAY_PORT: "19702"
+      RELAY_LISTEN_ADDR: 127.0.0.1:19702
+      RELAY_STATIC_DIR: /app/static
+      RELAY_DB_PATH: /app/data/relay.db
+      RELAY_ASSET_DIR: /app/room-web
+      # Keep this small: the store lives on the same disk as everything else,
+      # and the default 1 GiB is enough to fill a modest VPS.
+      RELAY_ASSET_STORE_MAX_BYTES: "268435456"
+      RELAY_CORS_ALLOW_ORIGINS: "${RELAY_PUBLIC_ORIGIN:?Set RELAY_PUBLIC_ORIGIN}"
+      RUST_LOG: info
+    volumes:
+      - ${RELAY_DATA_ROOT:-/srv/selfhost-relay}/data:/app/data
+      - ${RELAY_DATA_ROOT:-/srv/selfhost-relay}/assets:/app/room-web
+      # Stage the mobile web controller from the matching release into
+      # $RELAY_DATA_ROOT/static; see .env.example.
+      - ${RELAY_DATA_ROOT:-/srv/selfhost-relay}/static:/app/static:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    healthcheck:
+      test: [CMD, curl, -fsS, http://127.0.0.1:19702/health]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s

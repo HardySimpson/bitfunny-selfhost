@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createServer } from 'vite';
@@ -12,7 +13,15 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { gcm } from '@noble/ciphers/aes.js';
 
 export const LAN = 'http://192.168.50.7:9700';
-export const OFFICIAL = 'https://remote.openbitfun.com/v/1.0.2';
+// The fixture labels its fake Relay with the endpoint the app under test will
+// actually dial, so a fork that ships a different endpoint still exercises the
+// real code path instead of quietly pointing the browser at a live Relay.
+// Read from the module rather than duplicated, because a literal here would
+// drift from the shipped constant.
+const pairingLinkSource = await readFile(new URL('../../src/services/pairingLink.ts', import.meta.url), 'utf8');
+const shippedEndpoint = /OFFICIAL_RELAY_URL\s*=\s*'([^']+)'/.exec(pairingLinkSource);
+assert.ok(shippedEndpoint, 'pairingLink.ts must declare OFFICIAL_RELAY_URL');
+export const OFFICIAL = shippedEndpoint[1];
 // The reverse proxy strips the official version prefix before the Relay sees a path.
 const OFFICIAL_PREFIX = new URL(OFFICIAL).pathname.replace(/\/+$/, '');
 export const invitation = (endpoint = LAN, device = 'desktop-a') => `${endpoint}/#/pair?did=${device}`;

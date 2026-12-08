@@ -1,0 +1,18 @@
+{
+  "$schema": "../schemas/product-definition.schema.json",
+  "schemaVersion": 1,
+  "productId": "bitfunny",
+  "dataNamespace": "bitfunny",
+  "localeRoot": "./locales",
+  "members": {
+    "desktop": {
+      "displayNameKey": "product.desktop.name",
+      "binaryName": "bitfunny",
+      "bundleId": "com.bitfunny.desktop"
+    },
+    "cli": {
+      "displayNameKey": "product.cli.name",
+      "binaryName": "bitfunny"
+    }
+  }
+}

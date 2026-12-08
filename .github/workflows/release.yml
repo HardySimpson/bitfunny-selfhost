@@ -1,0 +1,807 @@
+name: Fork Release
+
+# Builds this fork's clients with the operator's Relay endpoint compiled in.
+# Upstream keeps the endpoint non-configurable, so every distributable target
+# has to be rebuilt: desktop (three OS families), the mobile web controller and
+# the Relay image itself. The endpoint is injected at build time from the
+# RELAY_HOST repository variable, so upstream source stays unmodified and
+# upstream tags can be merged without conflicts.
+#
+# The product identity (`bitfunny`) comes from products/bitfunny/product.jsonc,
+# which the desktop build projects into the Tauri config; the remaining prose is
+# rebranded at build time by scripts/relay-selfhost/apply-brand.mjs.
+#
+# Artifacts are intentionally unsigned: no Authenticode, no Apple Developer ID,
+# no updater signing key. See the job-level notes before distributing them.
+
+on:
+  push:
+    tags:
+      - "bitfunny-v*"
+      - "selfhost-v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to build and publish (for example bitfunny-v1.0.8.1)"
+        required: true
+        type: string
+      relay_host:
+        description: "Relay hostname override; defaults to the RELAY_HOST repository variable"
+        required: false
+        type: string
+      platforms:
+        description: "Comma separated desktop platforms to build (for example linux-x64). Empty builds all; a filtered run does not publish."
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: selfhost-release-${{ github.event.inputs.release_tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+  RELAY_HOST: ${{ github.event.inputs.relay_host || vars.RELAY_HOST }}
+  OPENBITFUN_RELEASE_CHANNEL: stable
+
+jobs:
+  # ── Validate inputs and expand the platform matrix ──────────────────
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    outputs:
+      relay_host: ${{ steps.validate.outputs.relay_host }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      version: ${{ steps.meta.outputs.version }}
+      # GHCR rejects uppercase path components, and github.repository keeps the
+      # owner's casing, so the image path is lowercased here once.
+      image_path: ${{ steps.meta.outputs.image_path }}
+      product_config: ${{ steps.meta.outputs.product_config }}
+      matrix: ${{ steps.platforms.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Validate Relay host
+        id: validate
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="${RELAY_HOST:-}"
+          if [[ -z "$host" ]]; then
+            echo "::error::Set the RELAY_HOST repository variable (Settings > Variables) or pass relay_host."
+            exit 1
+          fi
+          host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]' | sed -e 's#^https\?://##' -e 's#/.*$##')"
+          if [[ ! "$host" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]]; then
+            echo "::error::RELAY_HOST must be a bare DNS hostname, got '$host'."
+            exit 1
+          fi
+          if [[ "$host" == "remote.openbitfun.com" ]]; then
+            echo "::error::RELAY_HOST must not be the upstream Relay host."
+            exit 1
+          fi
+          echo "relay_host=$host" >> "$GITHUB_OUTPUT"
+          echo "Building with Relay host: $host"
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            tag="${{ github.event.inputs.release_tag }}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          if [[ ! "$tag" =~ ^(bitfunny|selfhost)-v[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Release tag must look like bitfunny-v1.0.8.1, got '$tag'."
+            exit 1
+          fi
+          version="$(node -p "require('./package.json').version")"
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image_path=ghcr.io/${GITHUB_REPOSITORY,,}/relay" >> "$GITHUB_OUTPUT"
+          echo "product_config=products/bitfunny/product.jsonc" >> "$GITHUB_OUTPUT"
+          echo "Upstream version $version, release tag $tag"
+
+      # Fails fast when the product definition or the branding transform is
+      # broken, instead of after an hour of platform builds.
+      - name: Validate the fork product identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/product-customization/cli.mjs explain \
+            --product-config products/bitfunny/product.jsonc
+          node scripts/relay-selfhost/apply-brand.mjs --check || true
+          echo "Branding is applied per build job; --check here only reports drift."
+
+      - name: Expand Desktop platform matrix
+        id: platforms
+        shell: bash
+        run: |
+          set -euo pipefail
+          matrix="$(node -p "JSON.stringify(require('./scripts/desktop-package-platforms.json'))")"
+          wanted="${{ github.event.inputs.platforms }}"
+          if [ -n "$wanted" ]; then
+            # A filtered run exists to prove one platform builds without paying
+            # for the other four; it never publishes, because the release gate
+            # requires the Windows installer and a macOS disk image.
+            matrix="$(node -e '
+              const all = JSON.parse(process.argv[1]);
+              const names = process.argv[2].split(",").map((value) => value.trim()).filter(Boolean);
+              const unknown = names.filter((name) => !all.some((entry) => entry.name === name));
+              if (unknown.length > 0) { throw new Error(`unknown platform(s): ${unknown.join(", ")}`); }
+              process.stdout.write(JSON.stringify(all.filter((entry) => names.includes(entry.name))));
+            ' "$matrix" "$wanted")"
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  # ── Desktop clients ────────────────────────────────────────────────
+  # Unsigned on purpose: macOS builds are not notarized and Windows builds are
+  # not Authenticode-signed. A self-hosted fork must distribute its own signing
+  # identity before end users can install without warnings.
+  desktop:
+    name: Desktop (${{ matrix.platform.name }})
+    runs-on: ${{ matrix.platform.os }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - name: Preserve source bytes on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: git config --global core.autocrlf false
+
+      # Bundling the AppImage needs room for a squashfs of the whole app on top
+      # of the Rust target directory, and the stock image does not keep that
+      # much free. These SDKs are unrelated to this build.
+      - name: Free disk space (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install NSIS (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install nsis -y --no-progress
+          $nsisRoot = "${env:ProgramFiles(x86)}\NSIS"
+          $nsisBin = "${env:ProgramFiles(x86)}\NSIS\Bin"
+          if (Test-Path $nsisRoot) { Add-Content $env:GITHUB_PATH $nsisRoot }
+          if (Test-Path $nsisBin) { Add-Content $env:GITHUB_PATH $nsisBin }
+
+      # Separate step: GITHUB_PATH only affects the steps that follow, so
+      # makensis is not on PATH yet inside the install step.
+      - name: Verify NSIS (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          where.exe makensis
+          makensis /VERSION
+
+      - name: Install Linux system dependencies (Tauri bundler)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          if apt-cache show libwebkit2gtk-4.1-dev >/dev/null 2>&1; then
+            WEBKIT_PKG=libwebkit2gtk-4.1-dev
+          else
+            WEBKIT_PKG=libwebkit2gtk-4.0-dev
+          fi
+          if apt-cache show libappindicator3-dev >/dev/null 2>&1; then
+            APPINDICATOR_PKG=libappindicator3-dev
+          else
+            APPINDICATOR_PKG=libayatana-appindicator3-dev
+          fi
+          # libgstreamer1.0-dev depends on libunwind-dev. Images that also ship
+          # LLVM's libunwind-14-dev cannot have both (same headers, same
+          # soname), and apt reports that only as "held broken packages", so
+          # drop the LLVM copy when the plain install cannot be solved.
+          install_desktop_deps() {
+            sudo apt-get install -y --no-install-recommends \
+              pkg-config xdg-utils libglib2.0-dev libgtk-3-dev \
+              libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+              gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+              fcitx5-frontend-gtk3 libxdo-dev "$WEBKIT_PKG" "$APPINDICATOR_PKG" \
+              librsvg2-dev patchelf fakeroot rpm \
+              libleptonica-dev libtesseract-dev tesseract-ocr tesseract-ocr-eng
+          }
+          if ! install_desktop_deps; then
+            echo "::warning::retrying after removing the conflicting LLVM libunwind-14-dev."
+            sudo apt-get install -y --no-install-recommends libunwind-dev libunwind-14-dev-
+            install_desktop_deps
+          fi
+
+          # leptonica 1.84 headers use atomic_int without including
+          # <stdatomic.h>, so leptonica-sys fails in bindgen with "unknown type
+          # name 'atomic_int'" before any of our code compiles. Add the missing
+          # include when the header needs it; the version that already declares
+          # it is left alone.
+          LEPT_ENV=/usr/include/leptonica/environ.h
+          if grep -q 'atomic_int' "$LEPT_ENV" 2>/dev/null && ! head -n 2 "$LEPT_ENV" | grep -q 'stdatomic\.h'; then
+            sudo sed -i '1i #include <stdatomic.h>' "$LEPT_ENV"
+            echo "::notice::patched $LEPT_ENV with the missing <stdatomic.h> include"
+          fi
+          head -3 "$LEPT_ENV" 2>/dev/null || true
+
+      # tesseract-sys runs bindgen against the tesseract/leptonica headers, and
+      # its failure ("libclang error") hides clang's own diagnostic. Parse the
+      # same header here so a broken toolchain shows up as readable output.
+      - name: Probe the bindgen toolchain
+        if: runner.os == 'Linux'
+        shell: bash
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          clang --version | head -2
+          ls /usr/lib/llvm-*/lib/libclang.so* 2>/dev/null | head -3
+          dpkg -s libleptonica-dev libtesseract-dev 2>/dev/null | grep -E '^(Package|Version):'
+          printf '#include <tesseract/capi.h>\n' > /tmp/probe.h
+          for MODE in c c++; do
+            echo "== clang -x $MODE =="
+            clang -fsyntax-only -x "$MODE" /tmp/probe.h 2>&1 | head -8
+          done
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+          no-cache: true
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform.target }}
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          shared-key: "selfhost-${{ matrix.platform.name }}"
+          cache-bin: false
+          # A packaging failure after a two hour compile must not throw the
+          # compiled artifacts away; otherwise every retry pays the full cost.
+          cache-on-failure: true
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Compile the fork identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
+          node scripts/relay-selfhost/apply-relay-origin.mjs --check
+          node scripts/relay-selfhost/apply-brand.mjs
+          node scripts/relay-selfhost/apply-brand.mjs --check
+
+      - name: Download and verify target Flashgrep binary
+        run: node scripts/prepare-flashgrep-resource.mjs --target "${{ matrix.platform.target }}"
+
+      # Icon Composer assets need actool 26+; the runner's default Xcode is
+      # older, so the build fails with "actool 26 or newer" without this.
+      - name: Select Xcode for macOS Icon Composer assets
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          test -d /Applications/Xcode_26.2.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer" >> "$GITHUB_ENV"
+
+      - name: Build desktop app
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The platform matrix is upstream data, so the fork's product config is
+          # spliced in here instead of teaching every command about branding.
+          command="${{ matrix.platform.build_command }}"
+          flag="--product-config ${{ needs.prepare.outputs.product_config }}"
+          case "$command" in
+            pnpm*"-- "*) command="$command $flag" ;;
+            pnpm*) command="$command -- $flag" ;;
+            *) command="$command $flag" ;;
+          esac
+          echo "+ $command"
+          eval "$command"
+
+      - name: Bundle Windows NSIS installer
+        if: runner.os == 'Windows'
+        timeout-minutes: 30
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node scripts/desktop-tauri-build.mjs --bundle-only --target x86_64-pc-windows-msvc --bundles nsis --verbose --product-config ${{ needs.prepare.outputs.product_config }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The installer path depends on whether the build ran through the
+          # product cache, which the collect step below already enforces with
+          # if-no-files-found: error. Looking in one hardcoded layout here only
+          # turned a successful 113 MB installer into a failed job.
+
+      - name: Collect installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Staged outside `dist`: the frontend build writes its own output
+          # there, and uploading that shared directory once pushed thousands of
+          # asset files into the release (GitHub caps 1000 assets per release).
+          mkdir -p installers
+          # `target/.product-cache` starts with a dot, and upload-artifact's glob
+          # skips hidden entries, so the installers are copied out of the build
+          # tree into a plain directory first. find(1) has no such blind spot.
+          #
+          # Only bundle output counts: `*/release/*` also holds hundreds of
+          # build-script and helper binaries, which once turned a 109 MB
+          # installer into a 383 MB artifact that could not be downloaded.
+          find target -type f -path '*/bundle/*' \
+            \( -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \
+               -o -name '*.AppImage' -o -name '*.exe' \) \
+            -exec cp -v {} installers/ \;
+          ls -l installers
+
+      - name: Upload desktop artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: desktop-${{ matrix.platform.name }}
+          if-no-files-found: error
+          retention-days: 14
+          path: installers/**/*
+
+  # ── Browser controller for phones (no install needed) ──────────────
+  mobile-web:
+    name: Mobile Web
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Compile the fork identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
+          node scripts/relay-selfhost/apply-relay-origin.mjs --check
+          node scripts/relay-selfhost/apply-brand.mjs
+          node scripts/relay-selfhost/apply-brand.mjs --check
+
+      - name: Build mobile web controller
+        run: pnpm run build:mobile-web
+
+      - name: Package controller bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -czf "mobile-web-${{ needs.prepare.outputs.version }}-${{ needs.prepare.outputs.relay_host }}.tar.gz" \
+            -C src/mobile-web dist
+
+      - name: Upload mobile web artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: mobile-web
+          if-no-files-found: error
+          retention-days: 14
+          path: mobile-web-*.tar.gz
+
+  # ── Controller integration against a Relay ─────────────────────────
+  # The phone controller talks to a Relay over an end-to-end encrypted
+  # Socket.IO channel; unit tests cannot see that. These suites drive a real
+  # Chrome against a Relay fixture, so a branding or endpoint change that
+  # breaks pairing fails the release instead of the user's phone.
+  controller-integration:
+    name: Controller integration
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Compile the fork identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
+          node scripts/relay-selfhost/apply-relay-origin.mjs --check
+          node scripts/relay-selfhost/apply-brand.mjs
+          node scripts/relay-selfhost/apply-brand.mjs --check
+
+      - name: Build design system packages
+        run: pnpm run build:packages
+        working-directory: design-system
+
+      - name: Run controller integration tests
+        env:
+          # The GitHub runner image ships Chrome; puppeteer-core only needs the
+          # path to it.
+          PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+        run: |
+          set -euo pipefail
+          cd src/mobile-web
+          node --test --test-force-exit --test-concurrency=1 \
+            tests/account-login.test.mjs \
+            tests/device-compatibility.test.mjs \
+            tests/browser-account.test.mjs
+
+  # ── Native mobile clients ──────────────────────────────────────────
+  # Both are unsigned on purpose: the APK carries the standard Android debug
+  # keystore, and the IPA is built with signing disabled so it can only be
+  # installed after a tool such as Sideloadly re-signs it. The operator accepted
+  # the warning, not a working App Store or Play pipe.
+  android-apk:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Apply the fork identity
+        run: |
+          set -euo pipefail
+          node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
+          node scripts/relay-selfhost/apply-brand.mjs
+          node scripts/relay-selfhost/apply-relay-origin.mjs --check
+
+      - name: Stamp the release version
+        run: |
+          node scripts/relay-selfhost/stamp-mobile-version.mjs \
+            --platform android --version "${{ needs.prepare.outputs.version }}"
+
+      # The runner image ships an SDK, but not necessarily the platform this
+      # build compiles against, so the packages are installed explicitly.
+      - name: Install the required SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          manager="$(ls -d "$sdk"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
+          test -n "$manager"
+          yes | "$manager" --licenses >/dev/null 2>&1 || true
+          "$manager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Build the APK
+        working-directory: src/apps/mobile/android
+        run: ./gradlew :app:assembleDebug --no-daemon --console=plain
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-apk
+          if-no-files-found: error
+          retention-days: 14
+          path: src/apps/mobile/android/app/build/outputs/apk/debug/*.apk
+
+  ios-ipa:
+    name: iOS IPA (unsigned)
+    # The Xcode project links the Kotlin framework through an XCFramework that
+    # only builds on macOS, so this cannot run on the Linux runners.
+    runs-on: macos-14
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Apply the fork identity
+        run: |
+          set -euo pipefail
+          node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
+          node scripts/relay-selfhost/apply-brand.mjs
+          node scripts/relay-selfhost/apply-relay-origin.mjs --check
+
+      - name: Stamp the release version
+        run: |
+          node scripts/relay-selfhost/stamp-mobile-version.mjs \
+            --platform ios --version "${{ needs.prepare.outputs.version }}"
+
+      # Xcode links an existing XCFramework and never rebuilds Kotlin, so the
+      # shared core has to be produced first or the app target fails to link.
+      - name: Build the shared Kotlin framework
+        working-directory: src/apps/mobile/shared
+        run: ./gradlew :core-feature:assembleOpenBitFunMobileCoreXCFramework --no-daemon --console=plain
+
+      - name: Check the framework landed where Xcode looks
+        shell: bash
+        run: |
+          set -euo pipefail
+          path="src/apps/mobile/shared/core-feature/build/XCFrameworks/debug/OpenBitFunMobileCore.xcframework"
+          test -d "$path" || {
+            echo "::error::the Kotlin framework is not at $path; Xcode would fail to link"
+            find src/apps/mobile/shared/core-feature/build -maxdepth 3 -name '*.xcframework' || true
+            exit 1
+          }
+
+      - name: Build the app without signing
+        working-directory: src/apps/mobile/ios
+        run: |
+          set -euo pipefail
+          xcodebuild -project OpenBitFun.xcodeproj -scheme OpenBitFun \
+            -configuration Debug -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package the unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ needs.prepare.outputs.version }}"
+          app="$(find src/apps/mobile/ios/build -maxdepth 4 -name 'OpenBitFun.app' -type d | head -1)"
+          test -n "$app"
+          rm -rf out
+          mkdir -p out/Payload
+          cp -R "$app" out/Payload/
+          (cd out && zip -qry "bitfunny-${version}-ios-unsigned.ipa" Payload)
+          ls -lh out/*.ipa
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-ipa
+          if-no-files-found: error
+          retention-days: 14
+          path: out/*.ipa
+
+  # ── Relay runtime tests ────────────────────────────────────────────
+  # The image build only compiles the Relay, so its own suite (accounts,
+  # devices, RPC routing, Page publishing and the origin isolation that Pages
+  # depend on) would otherwise never run and a regression would first appear in
+  # production. Publishing waits on this job.
+  relay-tests:
+    name: Relay tests
+    runs-on: ubuntu-24.04
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # Only the registry is cached: a workspace `target` cache for this crate
+      # graph is several gigabytes and restores slower than it saves.
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: relay-tests-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: relay-tests-${{ runner.os }}-
+
+      - name: Run relay tests
+        run: cargo test -p openbitfun-relay-service --no-fail-fast
+
+  # ── Relay image built from this fork's source ──────────────────────
+  relay-image:
+    name: Relay Image
+    runs-on: ubuntu-latest
+    needs: prepare
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Relay image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: src/apps/relay-server/Dockerfile
+          # amd64 only: a cross-arch Rust build under emulation is slower than
+          # building on the target host itself. For arm64, run
+          # `docker compose build` from src/apps/relay-server on that machine.
+          platforms: linux/amd64
+          push: true
+          # The registry copy does not exist in the local daemon unless the
+          # build is loaded, and the offline archive is produced from it.
+          load: true
+          build-args: |
+            RELAY_GIT_COMMIT=${{ github.sha }}
+          tags: |
+            ${{ needs.prepare.outputs.image_path }}:${{ needs.prepare.outputs.release_tag }}
+            ${{ needs.prepare.outputs.image_path }}:${{ needs.prepare.outputs.version }}
+
+      # GHCR is private with the repository, so an operator on a fresh host
+      # cannot pull the image without a token. Ship the same image as a release
+      # asset that `docker load` accepts.
+      - name: Export the image for offline hosts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          docker save "${{ needs.prepare.outputs.image_path }}:${{ needs.prepare.outputs.release_tag }}" \
+            | gzip -9 > "dist/relay-image-${{ needs.prepare.outputs.release_tag }}-amd64.tar.gz"
+          ls -la dist
+
+      - name: Upload the image archive
+        uses: actions/upload-artifact@v6
+        with:
+          name: relay-image
+          if-no-files-found: error
+          retention-days: 14
+          path: dist/relay-image-*.tar.gz
+
+  # ── Publish ────────────────────────────────────────────────────────
+  release:
+    name: Publish Release
+    runs-on: ubuntu-latest
+    needs: [prepare, desktop, mobile-web, relay-image, controller-integration, relay-tests, android-apk, ios-ipa]
+    # A filtered platform run is a build probe, not a release. Tag pushes carry
+    # no inputs at all, so the check has to treat "unset" as "publish".
+    if: ${{ !github.event.inputs.platforms }}
+    steps:
+      - name: Download platform artifacts
+        uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+          pattern: desktop-*
+
+      - name: Download controller artifact
+        uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+          pattern: mobile-web
+
+      - name: Download relay artifact
+        uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+          pattern: relay-image
+
+      - name: Download mobile artifacts
+        uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+          pattern: "{android-apk,ios-ipa}"
+
+      - name: Flatten artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          # Only the files a release should carry, whatever else the platform
+          # artifacts happen to contain.
+          find artifacts -type f \
+            \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \
+               -o -name '*.AppImage' -o -name '*.apk' -o -name '*.ipa' \
+               -o -name 'mobile-web-*.tar.gz' -o -name 'relay-image-*.tar.gz' \) \
+            -exec cp -f {} release-assets/ \;
+          ls -la release-assets
+
+      - name: Verify the required artifacts exist
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=0
+          for pattern in "*.exe" "*.dmg" "*.deb" "*.rpm" "*.AppImage" "*.apk" "*.ipa" \
+            "mobile-web-*.tar.gz" "relay-image-*.tar.gz"; do
+            if ! compgen -G "release-assets/$pattern" >/dev/null; then
+              echo "::error::missing required artifact matching $pattern"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\0' \
+            | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # This job only handles artifacts, so there is no checkout to infer the
+          # repository from and every gh call would shell out to git and fail.
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="${{ needs.prepare.outputs.release_tag }}"
+          host="${{ needs.prepare.outputs.relay_host }}"
+          notes="$(mktemp)"
+          cat > "$notes" <<EOF
+          Self-hosted **bitfunny** ${{ needs.prepare.outputs.version }} (upstream OpenBitFun base) for Relay host \`$host\`.
+
+          Every client in this release has \`https://$host/v/1.0.2\` compiled in:
+          desktop and mobile web call that Relay instead of the upstream one.
+          Identity still comes from the upstream authority, so existing accounts
+          and GitHub sign-in keep working.
+
+          - Relay image: \`${{ needs.prepare.outputs.image_path }}:$tag\`
+          - Android: debug-keystore APK, install with "unknown sources" allowed
+          - iOS: unsigned IPA for a re-signing tool (Sideloadly, AltStore)
+          - Mobile web controller: unpack next to the Relay and point
+            \`RELAY_ASSET_DIR\` at it, then pair by scanning the QR code.
+
+          Artifacts are **unsigned**: macOS builds are not notarized and Windows
+          builds have no Authenticode signature, so first launch shows the
+          operating system warning. Distribution to other people requires your
+          own signing identity.
+
+          Built from ${{ github.sha }} with unmodified upstream source plus a
+          build-time Relay endpoint injection and the fork product identity
+          (\`products/bitfunny/product.jsonc\`).
+          EOF
+          # A tag-triggered run already has its tag, and --target makes gh look
+          # for a local repository that this job never created.
+          target=()
+          if ! gh api "repos/${{ github.repository }}/git/ref/tags/$tag" >/dev/null 2>&1; then
+            target=(--target "${{ github.sha }}")
+          fi
+          gh release create "$tag" \
+            --title "bitfunny ${{ needs.prepare.outputs.version }} ($host)" \
+            --notes-file "$notes" \
+            "${target[@]}" \
+            release-assets/*

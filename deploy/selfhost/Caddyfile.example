@@ -1,0 +1,67 @@
+# Reverse proxy for the self-hosted Relay, for hosts where Caddy already owns
+# 80/443. Drop the `handle_path` block into an existing site block, or use the
+# standalone site block below on a dedicated hostname.
+#
+# Security-relevant choices, do not "simplify" them away:
+#   - The Relay trusts its immediate peer and reads the client address from
+#     X-Forwarded-For. Caddy replaces that header for untrusted peers (verified
+#     against 2.8.4: a spoofed value never reaches the upstream), so keeping the
+#     default behaviour is what makes the trust assumption safe. Do not add
+#     `header_up X-Forwarded-For {http.request.header.X-Forwarded-For}`.
+#   - Only the versioned prefix is exposed. The Relay root, /relay and older
+#     prefixes are not, so old clients fail fast instead of attaching to this
+#     database.
+#   - handle_path is ordered before try_files/file_server, so it coexists with
+#     an existing static site in the same site block (verified against 2.8.4).
+#
+# Replace relay.example.com with the hostname compiled into the clients
+# (RELAY_HOST). Caddy obtains the certificate automatically once DNS points here.
+
+relay.example.com {
+	# Encrypted RPC payloads use the short-lived HTTP lane; 65MB matches the
+	# Relay's 48 MiB ciphertext ceiling plus JSON envelope allowance.
+	request_body {
+		max_size 65MB
+	}
+
+	handle_path /v/1.0.2/* {
+		reverse_proxy 127.0.0.1:19702 {
+			# Progress events stream; buffering would stall the UI.
+			# X-Forwarded-For/Proto/Host are set by Caddy already, and setting
+			# them again only earns a "unnecessary header_up" warning.
+			flush_interval -1
+		}
+	}
+
+	handle /v/1.0.2 {
+		redir * /v/1.0.2/ 308
+	}
+
+	respond 404
+}
+
+# Sign-in origin for Pages (RELAY_AUTH_ORIGIN). It must differ from the public
+# origin: the Relay refuses to serve Pages routes when both are the same. This
+# host exists only for the browser sign-in exchange; published page content
+# stays on the public origin.
+#
+# Uncomment once the hostname exists in DNS and compose.pages.yml is enabled.
+#
+# auth.example.com {
+# 	request_body {
+# 		max_size 16KB
+# 	}
+#
+# 	handle /v/1.0.2/api/page-auth/* {
+# 		uri strip_prefix /v/1.0.2
+# 		reverse_proxy 127.0.0.1:19702
+# 		header Cache-Control "no-store"
+# 	}
+#
+# 	handle /v/1.0.2/api/auth/github/* {
+# 		uri strip_prefix /v/1.0.2
+# 		reverse_proxy 127.0.0.1:19702
+# 	}
+#
+# 	respond 404
+# }
