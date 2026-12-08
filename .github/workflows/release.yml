@@ -277,7 +277,11 @@ jobs:
           no-cache: true
 
       - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        # Pinned to the last release before rustc 1.100 changed type inference
+        # (rust-lang/rust#148922), which stops the third-party `screenshots`
+        # crate from compiling and takes every Linux desktop build with it.
+        # Move this forward only after that crate compiles again.
+        uses: dtolnay/rust-toolchain@1.99.1
         with:
           targets: ${{ matrix.platform.target }}
 
@@ -617,7 +621,8 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        # Same pin as the desktop jobs: the Relay shares the workspace graph.
+        uses: dtolnay/rust-toolchain@1.99.1
 
       # Only the registry is cached: a workspace `target` cache for this crate
       # graph is several gigabytes and restores slower than it saves.
