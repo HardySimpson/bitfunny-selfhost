@@ -103,3 +103,42 @@ node scripts/relay-selfhost/verify-page-preconditions.mjs \
 `POST /api/auth/github/start` 取票，把返回的 `authorizationUrl` 交给账号持有人点开
 授权，再轮询 `POST /api/auth/github/poll` 换 token（票据 20 分钟内有效）。这一步是
 唯一无法自动化的验收项。
+
+登录不可用（例如只是验证镜像）时，可以直接对**发布的镜像**验证 Pages 能力，令牌由
+本地库注入，绕开 GitHub：
+
+```bash
+docker load -i relay-image-*.tar.gz
+docker run -d --name relay-verify -p 127.0.0.1:19800:19702 \
+  -e RELAY_PORT=19702 -e RELAY_DB_PATH=/app/data/relay.db -e RELAY_ASSET_DIR=/app/static \
+  -e RELAY_PUBLIC_ORIGIN=http://127.0.0.1:19800 -e RELAY_AUTH_ORIGIN=http://127.0.0.1:19800 \
+  -e RELAY_PAGE_PUBLIC_ORIGIN=http://127.0.0.1:19801 \
+  -e RELAY_PAGE_PUBLIC_BASE_URL=http://127.0.0.1:19801 \
+  -e RELAY_PAGE_AUTH_BASE_URL=http://127.0.0.1:19800 \
+  -v /tmp/rv/data:/app/data -v /tmp/rv/static:/app/static <image>
+```
+
+容器首次启动会建库，然后往 `/tmp/rv/data/relay.db` 插一行设备令牌（令牌必须是 64 位
+小写十六进制，否则 `is_valid_auth_token` 直接判无效，表现为 401）：
+`users(user_id,username,created_at,updated_at)`、`devices(device_id,user_id,…)`、
+`auth_tokens(token,user_id,device_id,token_kind='device',expires_at)`。
+
+断言两条：
+
+```bash
+# 能力位：1.0.9 客户端更新已发布页面时要求它为 true
+curl -sS -X POST http://127.0.0.1:19800/api/pages/check-files \
+  -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+  -d '{"slug":"p","upload_id":"<32 hex>","create":true,"files":[{"path":"index.html","hash":"<64 hex>","size":12}]}'
+# → {"freeze_idempotency_supported":true,"metadata_preconditions_supported":true,…}
+
+# 过期前置条件：给出的 generation 与库里不一致时必须 409，而不是静默放过
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:19800/api/pages/check-files \
+  -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' \
+  -d '{"slug":"p","upload_id":"<32 hex>","expected_generation":"<32 hex>","create":false,
+       "files":[{"path":"index.html","hash":"<64 hex>","size":12}]}'
+# → 409
+```
+
+这两条正是 1.0.8 → 1.0.9 修的东西，发版前值得各跑一次。
+
