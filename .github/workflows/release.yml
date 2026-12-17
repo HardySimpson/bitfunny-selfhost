@@ -207,10 +207,13 @@ jobs:
           else
             WEBKIT_PKG=libwebkit2gtk-4.0-dev
           fi
-          if apt-cache show libappindicator3-dev >/dev/null 2>&1; then
-            APPINDICATOR_PKG=libappindicator3-dev
-          else
+          # The AppImage bundle looks for the Ayatana AppIndicator development
+          # package specifically; the older libappindicator package does not
+          # satisfy it even when Ubuntu still offers it.
+          if apt-cache show libayatana-appindicator3-dev >/dev/null 2>&1; then
             APPINDICATOR_PKG=libayatana-appindicator3-dev
+          else
+            APPINDICATOR_PKG=libappindicator3-dev
           fi
           # libgstreamer1.0-dev depends on libunwind-dev. Images that also ship
           # LLVM's libunwind-14-dev cannot have both (same headers, same
@@ -537,7 +540,19 @@ jobs:
 
       - name: Build the APK
         working-directory: mobile-native/src/apps/mobile/android
-        run: ./gradlew :app:assembleDebug --no-daemon --console=plain
+        run: |
+          # The plugin portal occasionally fails to resolve the settings
+          # plugin on the first attempt; retry the build a few times.
+          for attempt in 1 2 3; do
+            if ./gradlew :app:assembleDebug --no-daemon --console=plain; then
+              exit 0
+            fi
+            if [ "$attempt" = 3 ]; then
+              exit 1
+            fi
+            echo "::warning::Gradle build failed (attempt $attempt); retrying."
+            sleep 15
+          done
 
       - name: Upload the APK
         uses: actions/upload-artifact@v6

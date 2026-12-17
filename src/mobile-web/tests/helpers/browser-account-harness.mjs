@@ -260,7 +260,7 @@ export class RelayFixture {
         constructor(url, protocols) {
           const target = new URL(url);
           if (target.pathname.endsWith('/v1/updates/')) {
-            const endpoint = target.origin === new URL(official).origin ? official : lan;
+            const endpoint = target.hostname === new URL(official).hostname ? official : lan;
             url = `${origin.replace('http:', 'ws:')}/__relay_fixture/${id}?endpoint=${encodeURIComponent(endpoint)}`;
           }
           super(url, protocols);
@@ -280,7 +280,7 @@ export class RelayFixture {
             body: JSON.stringify({ id, login: `user-${id}`, avatar_url: '' }) });
           return;
         }
-        const endpoint = requested.origin === new URL(OFFICIAL).origin ? OFFICIAL : LAN;
+        const endpoint = requested.hostname === new URL(OFFICIAL).hostname ? OFFICIAL : LAN;
         if (![new URL(LAN).origin, new URL(OFFICIAL).origin].includes(requested.origin)) {
           await request.abort(); return;
         }
