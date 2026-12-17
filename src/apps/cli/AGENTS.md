@@ -144,12 +144,19 @@ pnpm run cli:install
 
 ## Verification
 
+For CLI installer concurrency, publication rollback and retained recovery copies,
+run `node --test src/apps/cli/install.test.mjs` from the repository root. Run on
+Windows for PowerShell and Linux for Bash; fixtures never touch the real install.
+For self-update network and integrity behavior, run
+`cargo test --locked -p openbitfun-cli --bin openbitfun self_update::tests`.
+
 Run the smallest checks matching the changed path:
 
 ```bash
 cargo check -p openbitfun-cli
 cargo test -p openbitfun-cli
 cargo test -p openbitfun-cli --bin openbitfun peer_host::
+cargo test --locked -p openbitfun-cli --bin openbitfun peer_host::commands::skills::tests
 cargo test -p openbitfun-cli --bin openbitfun system_info_home_contract
 ```
 
@@ -232,3 +239,12 @@ Native provider and OS fixture checks belong to
 [`services/computer-use`](../../crates/services/computer-use/AGENTS.md). CLI owns
 the main-thread run-loop adapter and provider injection, including Shared TUI's
 executing host. Dispatch, ACP and the stdio server do not infer a GUI provider.
+
+For `/queue` keyboard mutations, legacy capability gates and compact rendering:
+
+```bash
+cargo test --locked -p openbitfun-cli --bin openbitfun ui::message_queue::tests
+```
+
+The selector uses the typed runtime port through `CliAgentRuntimeClient`.
+Shared TUI reports unsupported until its IPC contract negotiates queue support.

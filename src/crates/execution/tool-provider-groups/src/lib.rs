@@ -16,6 +16,7 @@ pub enum ToolPackFeatureGroup {
     ComputerUse,
     ImageAnalysis,
     ImageGeneration,
+    OfficeDocuments,
     MiniApp,
     Pages,
     Creation,
@@ -32,6 +33,7 @@ impl ToolPackFeatureGroup {
             Self::ComputerUse => "computer-use",
             Self::ImageAnalysis => "image-analysis",
             Self::ImageGeneration => "image-generation",
+            Self::OfficeDocuments => "office-documents",
             Self::MiniApp => "miniapp",
             Self::Pages => "pages",
             Self::Creation => "creation",
@@ -48,6 +50,7 @@ pub const ALL_FEATURE_GROUPS: &[ToolPackFeatureGroup] = &[
     ToolPackFeatureGroup::ComputerUse,
     ToolPackFeatureGroup::ImageAnalysis,
     ToolPackFeatureGroup::ImageGeneration,
+    ToolPackFeatureGroup::OfficeDocuments,
     ToolPackFeatureGroup::MiniApp,
     ToolPackFeatureGroup::Pages,
     ToolPackFeatureGroup::Creation,
@@ -79,6 +82,10 @@ pub fn enabled_feature_groups() -> Vec<ToolPackFeatureGroup> {
             cfg!(feature = "image-generation"),
             ToolPackFeatureGroup::ImageGeneration,
         ),
+        (
+            cfg!(feature = "office-documents"),
+            ToolPackFeatureGroup::OfficeDocuments,
+        ),
         (cfg!(feature = "miniapp"), ToolPackFeatureGroup::MiniApp),
         (cfg!(feature = "pages"), ToolPackFeatureGroup::Pages),
         (cfg!(feature = "creation"), ToolPackFeatureGroup::Creation),
@@ -106,15 +113,15 @@ pub fn tool_feature_group(tool_name: &str) -> Option<ToolPackFeatureGroup> {
         "ComputerUse" => Some(ToolPackFeatureGroup::ComputerUse),
         "view_image" | "analyze_image" => Some(ToolPackFeatureGroup::ImageAnalysis),
         "generate_image" => Some(ToolPackFeatureGroup::ImageGeneration),
-        "GenerativeUI" | "InitMiniApp" | "FinalizeMiniApp" | "PublishMiniApp"
-        | "MiniAppBrowser" | "PublishAppearance" | "Playbook" => {
+        "GenOfficeFile" => Some(ToolPackFeatureGroup::OfficeDocuments),
+        "InitMiniApp" | "FinalizeMiniApp" | "PublishMiniApp" | "MiniAppBrowser" | "Playbook" => {
             Some(ToolPackFeatureGroup::MiniApp)
         }
         "PageManage" | "PageDeploy" | "PagePublish" => Some(ToolPackFeatureGroup::Pages),
         "FrontendWorkbench" => Some(ToolPackFeatureGroup::Creation),
-        "Task" | "AgentSpawn" | "AgentSendInput" | "AgentControl" | "AgentList" | "AgentWait"
-        | "LaunchReviewAgent" | "Skill" | "AskUserQuestion" | "TodoWrite" | "get_goal"
-        | "create_goal" | "update_goal" | "submit_code_review" | "GetToolSpec"
+        "Task" | "AgentSpawn" | "AgentFork" | "AgentSendInput" | "AgentControl" | "AgentList"
+        | "AgentWait" | "LaunchReviewAgent" | "Skill" | "AskUserQuestion" | "TodoWrite"
+        | "get_goal" | "create_goal" | "update_goal" | "submit_code_review" | "GetToolSpec"
         | "CallDeferredTool" | "ListWorkspaces" | "SessionControl" | "SessionMessage"
         | "SessionHistory" | "Cron" | "PortForward" | "DesktopCard" | "OpenBitFunControl" => {
             Some(ToolPackFeatureGroup::AgentControl)
@@ -159,6 +166,7 @@ const CORE_BASIC_FEATURE_GROUPS: &[ToolPackFeatureGroup] = &[
     ToolPackFeatureGroup::Basic,
     ToolPackFeatureGroup::ImageAnalysis,
     ToolPackFeatureGroup::ImageGeneration,
+    ToolPackFeatureGroup::OfficeDocuments,
 ];
 const CORE_AGENT_FEATURE_GROUPS: &[ToolPackFeatureGroup] = &[ToolPackFeatureGroup::AgentControl];
 const CORE_REVIEW_FEATURE_GROUPS: &[ToolPackFeatureGroup] = &[ToolPackFeatureGroup::AgentControl];
@@ -186,6 +194,7 @@ const PRODUCT_TOOL_PROVIDER_GROUP_PLAN: &[ToolProviderGroupPlan] = &[
             "Write",
             "Edit",
             "Delete",
+            "GenOfficeFile",
             "ExecCommand",
             "WriteStdin",
             "ExecControl",
@@ -199,6 +208,7 @@ const PRODUCT_TOOL_PROVIDER_GROUP_PLAN: &[ToolProviderGroupPlan] = &[
         tool_names: &[
             "Task",
             "AgentSpawn",
+            "AgentFork",
             "AgentSendInput",
             "AgentControl",
             "AgentList",
@@ -261,12 +271,10 @@ const PRODUCT_TOOL_PROVIDER_GROUP_PLAN: &[ToolProviderGroupPlan] = &[
         provider_id: "core.miniapp",
         feature_groups: CORE_MINIAPP_FEATURE_GROUPS,
         tool_names: &[
-            "GenerativeUI",
             "InitMiniApp",
             "FinalizeMiniApp",
             "PublishMiniApp",
             "MiniAppBrowser",
-            "PublishAppearance",
             "Playbook",
         ],
     },
@@ -357,6 +365,7 @@ mod tests {
                 "computer-use",
                 "image-analysis",
                 "image-generation",
+                "office-documents",
                 "miniapp",
                 "pages",
                 "creation",
@@ -396,6 +405,10 @@ mod tests {
         assert_eq!(
             groups.contains(&ToolPackFeatureGroup::ImageGeneration),
             cfg!(feature = "image-generation")
+        );
+        assert_eq!(
+            groups.contains(&ToolPackFeatureGroup::OfficeDocuments),
+            cfg!(feature = "office-documents")
         );
         assert_eq!(
             groups.contains(&ToolPackFeatureGroup::MiniApp),
@@ -496,6 +509,10 @@ mod tests {
             ToolPackFeatureGroup::ImageGeneration.id(),
             "image-generation"
         );
+        assert_eq!(
+            ToolPackFeatureGroup::OfficeDocuments.id(),
+            "office-documents"
+        );
         assert_eq!(ToolPackFeatureGroup::MiniApp.id(), "miniapp");
         assert_eq!(ToolPackFeatureGroup::Creation.id(), "creation");
         assert_eq!(ToolPackFeatureGroup::AgentControl.id(), "agent-control");
@@ -546,6 +563,7 @@ mod tests {
                 "Write",
                 "Edit",
                 "Delete",
+                "GenOfficeFile",
                 "ExecCommand",
                 "WriteStdin",
                 "ExecControl",
@@ -553,6 +571,7 @@ mod tests {
                 "ListModels",
                 "Task",
                 "AgentSpawn",
+                "AgentFork",
                 "AgentSendInput",
                 "AgentControl",
                 "AgentList",
@@ -586,12 +605,10 @@ mod tests {
                 "ComputerUse",
                 "LaunchReviewAgent",
                 "submit_code_review",
-                "GenerativeUI",
                 "InitMiniApp",
                 "FinalizeMiniApp",
                 "PublishMiniApp",
                 "MiniAppBrowser",
-                "PublishAppearance",
                 "Playbook",
                 "PageManage",
                 "PageDeploy",
@@ -622,7 +639,12 @@ mod tests {
             vec![
                 (
                     "core.basic",
-                    vec!["basic", "image-analysis", "image-generation"]
+                    vec![
+                        "basic",
+                        "image-analysis",
+                        "image-generation",
+                        "office-documents"
+                    ]
                 ),
                 ("core.agent", vec!["agent-control"]),
                 ("core.session", vec!["agent-control"]),
@@ -662,5 +684,13 @@ mod tests {
                 provider_id: "core.missing"
             }
         );
+    }
+}
+
+#[cfg(test)]
+mod retired_tools {
+    #[test]
+    fn generative_ui_has_no_generation_provider() {
+        assert!(super::tool_feature_group("GenerativeUI").is_none());
     }
 }

@@ -1,3 +1,4 @@
+import { VisualSkinSurfacePaint } from '@/infrastructure/visual-skin/VisualSkinSurfacePaint';
 /**
  * Terminal base component built on xterm.js.
  * Optimizations include debounced resize and visibility-aware refresh.
@@ -24,6 +25,7 @@ import {
   readActiveTypographyTokenPx,
 } from '@/infrastructure/design-system/typographyRuntime';
 import { fontPreferenceService } from '@/infrastructure/font-preference';
+import { attachTerminalDiagnostics } from '../services/terminalDiagnostics';
 import '@xterm/xterm/css/xterm.css';
 import './Terminal.scss';
 
@@ -437,12 +439,20 @@ const Terminal = forwardRef<TerminalRef, TerminalProps>(({
       return;
     }
 
-    pendingFitAfterSuspendRef.current = false;
-    requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
+      // A second drag can begin before this resume frame. Keep the pending fit
+      // until it can run; flushing while suspended discards the PTY resize.
+      if (resizeSuspendedRef.current) return;
+      pendingFitAfterSuspendRef.current = false;
       resizeDebouncerRef.current?.flush();
       fitRef.current(true);
+      // The local resize can precede its deferred PTY update. If suspension
+      // interrupted that update, an equal-size fit alone does not retry it.
+      const terminal = terminalRef.current;
+      if (terminal) doBackendResize(terminal.cols, terminal.rows);
     });
-  }, [resizeSuspended]);
+    return () => cancelAnimationFrame(frame);
+  }, [resizeSuspended, doBackendResize]);
 
   useImperativeHandle(ref, () => ({
     write: (data: string) => {
@@ -547,6 +557,7 @@ const Terminal = forwardRef<TerminalRef, TerminalProps>(({
     terminal.loadAddon(webLinksAddon);
 
     terminal.open(container);
+    const releaseDiagnostics = attachTerminalDiagnostics(container, terminal);
 
     const xtermViewport = container.querySelector<HTMLElement>('.xterm-viewport');
     if (xtermViewport) {
@@ -830,6 +841,7 @@ const Terminal = forwardRef<TerminalRef, TerminalProps>(({
     intersectionObserverRef.current = intersectionObserver;
 
     return () => {
+      releaseDiagnostics();
       dataDisposable.dispose();
       binaryDisposable.dispose();
       titleDisposable.dispose();
@@ -932,12 +944,15 @@ const Terminal = forwardRef<TerminalRef, TerminalProps>(({
       className={`openbitfun-terminal ${className}`}
       data-openbitfun-component="terminal-tool"
       data-openbitfun-part="root"
+      data-openbitfun-surface="terminal"
+      data-openbitfun-skin-slot="terminal-background"
       data-shortcut-scope="terminal"
       data-terminal-id={terminalId}
       data-session-id={sessionId}
       data-testid="shell-command-item"
       data-command-id={sessionId}
     >
+      <VisualSkinSurfacePaint />
       <div 
         ref={containerRef} 
         className="openbitfun-terminal__container"

@@ -189,3 +189,36 @@ describe('PendingQueueModule', () => {
     )).toBe(true);
   });
 });
+
+
+it('persists reordered payloads and refuses to move a queue during an active send', () => {
+  const sessionId = testSession();
+  const first = pendingQueueManager.enqueue({ sessionId, content: 'first' });
+  const second = pendingQueueManager.enqueue({ sessionId, content: 'second', turnId: 'stable-turn' });
+  expect(pendingQueueManager.reorder(sessionId, second.id, first.id)).toBe(true);
+  const key = `openbitfun.flowChat.pendingQueue.v1.${encodeURIComponent(JSON.stringify([LOCAL_SURFACE_ID, sessionId]))}`;
+  expect(JSON.parse(window.localStorage.getItem(key)!).map((item: { content: string }) => item.content)).toEqual(['second', 'first']);
+  expect(JSON.parse(window.localStorage.getItem(key)!)[0].turnId).toBe('stable-turn');
+  pendingQueueManager.setStatus(sessionId, second.id, 'sending');
+  expect(pendingQueueManager.reorder(sessionId, first.id, second.id)).toBe(false);
+});
+
+
+it('settles a pending send on its original device after the controller switches', () => {
+  const sessionId = testSession();
+  const item = pendingQueueManager.enqueue({ sessionId, content: 'Original device' });
+  pendingQueueManager.setStatus(sessionId, item.id, 'sending');
+  activateSurface('peer-queue-other');
+  const other = pendingQueueManager.enqueue({ sessionId, content: 'Other device' });
+  const listener = vi.fn();
+  const unsubscribe = pendingQueueManager.subscribe(listener);
+  try {
+    pendingQueueManager.setStatusForSurface(LOCAL_SURFACE_ID, sessionId, item.id, 'failed');
+    expect(pendingQueueManager.list(sessionId)).toEqual([other]);
+    expect(pendingQueueManager.listForSurface(LOCAL_SURFACE_ID, sessionId)[0].status).toBe('failed');
+    expect(listener).not.toHaveBeenCalled();
+    expect(pendingQueueManager.removeForSurface(LOCAL_SURFACE_ID, sessionId, item.id)).toBe(true);
+    expect(pendingQueueManager.listForSurface(LOCAL_SURFACE_ID, sessionId)).toEqual([]);
+    expect(pendingQueueManager.list(sessionId)).toEqual([other]);
+  } finally { unsubscribe(); pendingQueueManager.clear(sessionId); }
+});

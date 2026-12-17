@@ -78,6 +78,7 @@ openbitfun-agent-tools = { path = "../../execution/tool-contracts", optional = t
 
 # Tool pack provider plan
 openbitfun-tool-packs = { path = "../../execution/tool-provider-groups", optional = true }
+openbitfun-office-documents = { path = "../../execution/office-documents", optional = true }
 
 # Core service owner crate
 openbitfun-services-core = { path = "../../services/services-core", features = ["json-io", "product-identity", "workspace-identity"] }
@@ -108,7 +109,7 @@ urlencoding = { workspace = true }
 # QR code generation
 
 # WebSocket client
-tokio-tungstenite = { workspace = true, optional = true }
+tokio-tungstenite = { workspace = true, default-features = true, optional = true }
 
 # Event layer dependency (lowest layer)
 openbitfun-core-types = { path = "../../contracts/core-types" }
@@ -150,6 +151,7 @@ ts = [
 ]
 product-full = [
     "agent-runtime",
+    "decision-model-credentials",
     "product-search",
     "document-read",
     "diagnostics",
@@ -171,6 +173,7 @@ product-full = [
     "tools-computer-use",
     "tools-image-analysis",
     "tools-image-generation",
+    "tools-office-documents",
     "tools-miniapp",
     "tools-pages",
     "tools-creation",
@@ -211,6 +214,7 @@ agent-runtime = [
     "openbitfun-services-core/session-event-format",
     "ai-adapter-runtime",
     "openbitfun-ai-adapters/local-tokenizer",
+    "openbitfun-ai-adapters/vision-input",
     "dep:openbitfun-agent-runtime",
     "openbitfun-agent-runtime/agent-runtime",
     "dep:openbitfun-agent-content",
@@ -263,6 +267,7 @@ agent-runtime = [
     "tokio/rt",
     "tokio/time",
 ]
+decision-model-credentials = ["openbitfun-services-core/credential-vault"]
 product-search = [
     "dep:openbitfun-product-domains",
     "agent-runtime",
@@ -384,10 +389,13 @@ tools-image-generation = [
     "ai-adapter-runtime",
     "openbitfun-ai-adapters/image-generation",
 ]
+tools-office-documents = [
+    "openbitfun-tool-packs/office-documents",
+    "dep:openbitfun-office-documents",
+]
 tools-miniapp = [
     "dep:openbitfun-product-domains",
     "openbitfun-tool-packs/miniapp",
-    "openbitfun-product-domains/appearance-market",
     "openbitfun-product-domains/miniapp",
     "openbitfun-services-integrations/miniapp-runtime",
     "openbitfun-services-integrations/miniapp-market",
@@ -481,7 +489,7 @@ ssh-remote = [
 
 [dev-dependencies]
 # Loopback Socket.IO fixture for remote controller interaction tests.
-tokio-tungstenite = { workspace = true }
+tokio-tungstenite = { workspace = true, default-features = true }
 openbitfun-runtime-services = { path = "../../execution/runtime-services", features = ["test-support"] }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

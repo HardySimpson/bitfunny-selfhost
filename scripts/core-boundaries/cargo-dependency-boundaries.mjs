@@ -52,6 +52,7 @@ function repositoryPath(root, path) {
 // Resolved feature checks still include them and their full dependency closure.
 const VENDORED_EXTERNAL_PACKAGES = new Map([
   ['third_party/eioc/Cargo.toml', { name: 'eioc', version: '0.5.0' }],
+  ['third_party/screenshots/Cargo.toml', { name: 'screenshots', version: '0.8.10' }],
   ['third_party/tao/Cargo.toml', { name: 'tao', version: '0.36.0' }],
   ['third_party/wry/Cargo.toml', { name: 'wry', version: '0.56.0' }],
 ]);
@@ -356,11 +357,6 @@ const REQWEST_PACKAGE_PROFILES = new Map([
     dependencyFeatures: ['json', 'rustls-no-provider'],
     optional: false,
   }],
-  ['openbitfun-skin-market-service', {
-    dependencyFeatures: ['http2', 'json', 'rustls-no-provider'],
-    optional: false,
-    tlsProviderDependency: 'openbitfun-services-core',
-  }],
 ]);
 
 function findReqwestPackageProfileViolations(pkg, profile) {
@@ -531,8 +527,6 @@ const THIRD_PARTY_CAPABILITY_PROFILES = new Map([
       ['openbitfun-relay-server', dependencyProfile([])],
       ['openbitfun-relay-service', dependencyProfile(['json', 'ws'])],
       ['openbitfun-server', dependencyProfile(['json', 'ws'])],
-      ['openbitfun-skin-market-server', dependencyProfile(['json'])],
-      ['openbitfun-skin-market-service', dependencyProfile(['json'])],
       ['openbitfun-webdriver', dependencyProfile(['json'])],
     ]),
   }],
@@ -552,6 +546,13 @@ const THIRD_PARTY_CAPABILITY_PROFILES = new Map([
   ['image', {
     label: 'Image',
     packages: new Map([
+      ['openbitfun-ai-adapters', dependencyProfile([], {
+        optional: true,
+        useDefaultFeatures: false,
+        ownerFeatureCapabilities: new Map([
+          ['vision-input', ['bmp', 'gif', 'jpeg', 'png', 'webp']],
+        ]),
+      })],
       ['openbitfun-computer-use', dependencyProfile(['jpeg', 'png'], { useDefaultFeatures: false })],
       ['openbitfun-services-core', dependencyProfile([], {
         optional: true,
@@ -587,18 +588,21 @@ const THIRD_PARTY_CAPABILITY_PROFILES = new Map([
           ['remote-connect', ['bmp', 'gif', 'jpeg', 'png', 'webp']],
         ]),
       })],
-      ['openbitfun-skin-market-service', dependencyProfile(['gif', 'jpeg', 'png', 'webp'], {
-        useDefaultFeatures: false,
-      })],
       // The embedded bridge captures PNG and encodes JPEG previews itself.
       ['openbitfun-webdriver', dependencyProfile(['jpeg', 'png'], {
         useDefaultFeatures: false,
       })],
+      // Preserve screenshots 0.8.10's upstream image defaults as a vendored
+      // external crate; its 0.24 image dependency is separately version-gated.
+      ['screenshots', dependencyProfile([])],
     ]),
   }],
   ['tokio-tungstenite', {
     label: 'Tokio Tungstenite',
     packages: new Map([
+      // Responses upgrades use the existing Reqwest proxy/TLS policy. This owner
+      // needs WebSocket framing/handshake, not a second TCP/TLS connector.
+      ['openbitfun-ai-adapters', dependencyProfile(['handshake'], { useDefaultFeatures: false })],
       ['openbitfun-core', { ...dependencyProfile([], { optional: true }),
         devProfile: dependencyProfile([], { kind: 'dev' }),
       }],
@@ -626,7 +630,6 @@ const THIRD_PARTY_CAPABILITY_PROFILES = new Map([
       ['openbitfun-relay-server', dependencyProfile(['fs'])],
       ['openbitfun-relay-service', dependencyProfile(['cors'])],
       ['openbitfun-server', dependencyProfile(['cors'])],
-      ['openbitfun-skin-market-service', dependencyProfile(['fs'])],
     ]),
   }],
 ]);
@@ -1082,7 +1085,6 @@ export function findServicesIntegrationsReqwestFeatureViolations(pkg) {
     ['miniapp-runtime', ['reqwest/stream']],
     ['models-dev', ['reqwest/system-proxy']],
     ['remote-connect', ['reqwest/json', 'reqwest/multipart', 'reqwest/query']],
-    ['remote-ssh-concrete', ['reqwest/stream']],
     ['review-platform', ['reqwest/json', 'reqwest/query', 'reqwest/stream']],
     ['speech', ['reqwest/stream']],
     ['web-tools', ['reqwest/json']],
@@ -1458,6 +1460,7 @@ export function findProductEntrypointCoreFeatureViolations(
     'tools-computer-use',
     'tools-image-analysis',
     'tools-image-generation',
+    'tools-office-documents',
     'tools-agent-control',
   ];
   const CORE_TEST_SUPPORT_FEATURE = 'test-support';
@@ -1466,6 +1469,7 @@ export function findProductEntrypointCoreFeatureViolations(
       'workspace-icons',
       'tools-pages',
       ...coreCompatibilityReviewedFeatures,
+      'decision-model-credentials',
       'product-search',
       'remote-connect',
       // The CLI Peer Host answers `start_file_watch` / `stop_file_watch` for an
@@ -1521,6 +1525,7 @@ export function findProductEntrypointCoreFeatureViolations(
     'tools-git',
     'tools-image-analysis',
     'tools-image-generation',
+    'tools-office-documents',
     'tools-mcp',
     'tools-miniapp',
     'web-tools',
@@ -1538,6 +1543,7 @@ export function findProductEntrypointCoreFeatureViolations(
       'workspace-icons',
       'tools-pages',
       ...acpActiveCoreFeatures,
+      'decision-model-credentials',
       'i18n-runtime',
       'plugin-runtime',
       'product-search',

@@ -2,6 +2,7 @@
 //!
 //! Defines all configuration-related types shared between backend and frontend.
 
+pub use openbitfun_core_types::token_estimate::automatic_max_output_tokens;
 use openbitfun_core_types::{product_identity, ToolPresentationMode, WorktreeSettings};
 pub use openbitfun_core_types::{
     ImageDialect, ReasoningConfig, ReasoningPreset, ReasoningPresetAction,
@@ -97,6 +98,33 @@ pub struct GlobalConfig {
     pub version: String,
     #[serde(with = "chrono::serde::ts_milliseconds")]
     pub last_modified: chrono::DateTime<chrono::Utc>,
+}
+
+fn default_decision_model_endpoint() -> String {
+    "https://api.typesafe.ai/v1/systemone".to_string()
+}
+
+fn default_decision_model_name() -> String {
+    "jev-latest".to_string()
+}
+
+/// Connection settings for decision models shared by product features.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DecisionModelConfig {
+    #[serde(default = "default_decision_model_endpoint")]
+    pub endpoint: String,
+    #[serde(default = "default_decision_model_name")]
+    pub model_name: String,
+}
+
+impl Default for DecisionModelConfig {
+    fn default() -> Self {
+        Self {
+            endpoint: default_decision_model_endpoint(),
+            model_name: default_decision_model_name(),
+        }
+    }
 }
 
 impl GlobalConfig {
@@ -744,7 +772,7 @@ pub struct NotificationConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearanceConfig {
-    /// Selected appearance package ID or `system`.
+    /// Selected appearance/theme ID or `system`.
     pub selection: String,
 }
 
@@ -1253,6 +1281,10 @@ impl Default for ModelRoutingConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AIConfig {
+    /// Shared decision-model connection settings. Secrets are stored in the
+    /// device credential vault and are intentionally kept out of this config.
+    #[serde(default)]
+    pub decision_model: DecisionModelConfig,
     /// All configured models.
     pub models: Vec<AIModelConfig>,
 
@@ -1267,6 +1299,10 @@ pub struct AIConfig {
     /// Model selectors for product-owned AI tasks.
     #[serde(default, skip_serializing_if = "TaskModelsConfig::is_default")]
     pub task_models: TaskModelsConfig,
+
+    /// Opaque, host-owned defaults for new BTW sessions; unknown choices stay readable.
+    #[serde(default = "crate::btw::default_btw_config")]
+    pub btw: serde_json::Value,
 
     /// Default model configuration.
     #[serde(default)]
@@ -1306,6 +1342,10 @@ pub struct AIConfig {
     /// Runtime rate-limit snapshot for Review Team launches.
     #[serde(default = "default_review_team_rate_limit_status")]
     pub review_team_rate_limit_status: serde_json::Value,
+
+    /// Allow model-issued collaboration calls to override configured subagent models.
+    #[serde(default = "default_true")]
+    pub allow_subagent_model_override: bool,
 
     /// Maximum number of subagents that may execute concurrently.
     #[serde(default = "default_subagent_max_concurrency")]
@@ -1404,6 +1444,10 @@ fn default_deepseek_credential_id() -> String {
     "deepseek-search-api".to_string()
 }
 
+fn default_keenable_credential_id() -> String {
+    "keenable-search-api".to_string()
+}
+
 fn default_openbitfun_search_http_credential_id() -> String {
     "openbitfun-search-http".to_string()
 }
@@ -1438,6 +1482,7 @@ pub struct WebSearchProviderConfigs {
     pub exa_search_api: WebSearchCredentialProviderConfig,
     pub tavily: WebSearchCredentialProviderConfig,
     pub deepseek: WebSearchCredentialProviderConfig,
+    pub keenable: WebSearchCredentialProviderConfig,
     pub openbitfun_search_http: OpenBitFunSearchHttpConfig,
     #[serde(flatten)]
     pub unknown: serde_json::Map<String, serde_json::Value>,
@@ -1456,6 +1501,10 @@ impl Default for WebSearchProviderConfigs {
             },
             deepseek: WebSearchCredentialProviderConfig {
                 credential_id: default_deepseek_credential_id(),
+                unknown: serde_json::Map::new(),
+            },
+            keenable: WebSearchCredentialProviderConfig {
+                credential_id: default_keenable_credential_id(),
                 unknown: serde_json::Map::new(),
             },
             openbitfun_search_http: OpenBitFunSearchHttpConfig::default(),
@@ -1838,19 +1887,6 @@ pub type AgentSubagentOverrideConfig = HashMap<String, ParentSubagentOverrideCon
 pub const DEFAULT_MODEL_CONTEXT_WINDOW_TOKENS: u32 = 128_128;
 pub const MIN_MODEL_CONTEXT_WINDOW_TOKENS: u32 = 32_000;
 pub const MAX_CONFIGURED_OUTPUT_TOKENS_RATIO_PERCENT: u32 = 40;
-const AUTOMATIC_MAX_OUTPUT_TOKEN_TIERS: [u32; 5] = [8_000, 16_000, 24_000, 32_000, 64_000];
-
-/// Chooses the largest supported output tier that does not exceed one quarter
-/// of the model context window.
-pub fn automatic_max_output_tokens(context_window: u32) -> u32 {
-    let quarter_context = context_window / 4;
-    AUTOMATIC_MAX_OUTPUT_TOKEN_TIERS
-        .iter()
-        .rev()
-        .copied()
-        .find(|tier| *tier <= quarter_context)
-        .unwrap_or(quarter_context)
-}
 
 /// A configured output cap may use up to 40% of the model context window.
 pub fn is_valid_configured_max_output_tokens(context_window: u32, max_tokens: u32) -> bool {
@@ -1862,6 +1898,13 @@ pub fn is_valid_configured_max_output_tokens(context_window: u32, max_tokens: u3
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AIModelConfig {
+    /// Responses transport and context preferences; absent preserves HTTP/full behavior.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub responses: Option<openbitfun_core_types::responses::ResponsesRequestSettings>,
+    /// Provider-instance defaults, materialized with the other shared endpoint settings.
+    /// A model's explicit `responses` override wins. Only Responses routes consume these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub responses_defaults: Option<openbitfun_core_types::responses::ResponsesRequestSettings>,
     pub id: String,
     pub name: String,
     pub provider: String,
@@ -2304,10 +2347,12 @@ impl Default for WorkspaceConfig {
 impl Default for AIConfig {
     fn default() -> Self {
         Self {
+            decision_model: DecisionModelConfig::default(),
             model_pools: crate::model_pool::ModelPoolDocument::default(),
             models: vec![],
             tool_presentation_mode: ToolPresentationMode::default(),
             task_models: TaskModelsConfig::default(),
+            btw: crate::btw::default_btw_config(),
             default_models: DefaultModelsConfig::default(),
             model_routing: ModelRoutingConfig::default(),
             agent_model_defaults: AgentModelDefaultsConfig::default(),
@@ -2316,6 +2361,7 @@ impl Default for AIConfig {
             skill_settings: SkillSettingsConfig::default(),
             review_teams: default_review_team_configs(),
             review_team_rate_limit_status: default_review_team_rate_limit_status(),
+            allow_subagent_model_override: true,
             subagent_max_concurrency: default_subagent_max_concurrency(),
             swarm_max_concurrency: default_swarm_max_concurrency(),
             subagent_batch_execution_policy: default_subagent_batch_execution_policy(),
@@ -2390,6 +2436,8 @@ impl Default for AIModelConfig {
             skip_ssl_verify: false,
             custom_request_body: None,
             custom_request_body_mode: None,
+            responses: None,
+            responses_defaults: None,
             auth: AuthConfig::ApiKey,
             channel_routing: None,
         }
@@ -2512,6 +2560,26 @@ impl AIModelConfig {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn decision_model_name_defaults_under_ai_configuration() {
+        let config: super::AIConfig = serde_json::from_value(serde_json::json!({
+            "decision_model": { "endpoint": "https://example.test/v1" }
+        }))
+        .unwrap();
+
+        assert_eq!(config.decision_model.model_name, "jev-latest");
+        assert_eq!(config.decision_model.endpoint, "https://example.test/v1");
+
+        let config: super::AIConfig = serde_json::from_value(serde_json::json!({
+            "decision_model": {
+                "endpoint": "https://example.test/v1",
+                "model_name": "custom-decision-model"
+            }
+        }))
+        .unwrap();
+        assert_eq!(config.decision_model.model_name, "custom-decision-model");
+    }
+
     #[test]
     fn generative_ui_library_legacy_and_future_roundtrip() {
         let legacy: super::AIConfig = serde_json::from_value(serde_json::json!({})).unwrap();
@@ -4589,6 +4657,10 @@ mod tests {
             "deepseek-search-api"
         );
         assert_eq!(
+            config.web_search.providers.keenable.credential_id,
+            "keenable-search-api"
+        );
+        assert_eq!(
             config.web_search.providers.exa_search_api.credential_id,
             "exa-search-api"
         );
@@ -4619,6 +4691,38 @@ mod tests {
         config
             .providers
             .deepseek
+            .unknown
+            .insert("futureOption".to_string(), serde_json::json!(true));
+        let restored: WebSearchConfig =
+            serde_json::from_value(serde_json::to_value(&config).unwrap()).unwrap();
+        assert_eq!(restored, config);
+    }
+
+    #[test]
+    fn web_search_keenable_config_preserves_legacy_payload_and_unknown_options() {
+        let legacy = serde_json::json!({
+            "provider": "deepseek",
+            "providers": {"deepseek": {"credentialId": "existing-deepseek"}},
+            "selectionRevision": 3
+        });
+        let mut config: WebSearchConfig = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(
+            config.providers.keenable.credential_id,
+            "keenable-search-api"
+        );
+        let round_trip = serde_json::to_value(&config).unwrap();
+        assert_eq!(round_trip["provider"], legacy["provider"]);
+        assert_eq!(
+            round_trip["providers"]["deepseek"],
+            legacy["providers"]["deepseek"]
+        );
+        assert_eq!(round_trip["selectionRevision"], legacy["selectionRevision"]);
+
+        config.provider = "keenable".to_string();
+        config.providers.keenable.credential_id = "custom-keenable-ref".to_string();
+        config
+            .providers
+            .keenable
             .unknown
             .insert("futureOption".to_string(), serde_json::json!(true));
         let restored: WebSearchConfig =
@@ -4956,5 +5060,41 @@ mod media_config_tests {
         };
 
         assert!(media.effective_image_service().is_none());
+    }
+}
+
+#[cfg(test)]
+mod subagent_model_override_tests {
+    use super::AIConfig;
+    use serde_json::json;
+
+    #[test]
+    fn legacy_ai_payload_defaults_to_allowed_and_round_trips() {
+        let legacy = json!({"subagent_max_concurrency": 3, "max_rounds": 12});
+        let config: AIConfig = serde_json::from_value(legacy).unwrap();
+        assert!(config.allow_subagent_model_override);
+        assert!(AIConfig::default().allow_subagent_model_override);
+        let restored: AIConfig =
+            serde_json::from_value(serde_json::to_value(config).unwrap()).unwrap();
+        assert!(restored.allow_subagent_model_override);
+        assert_eq!(restored.subagent_max_concurrency, 3);
+        assert_eq!(restored.max_rounds, 12);
+    }
+
+    #[test]
+    fn explicit_opt_out_survives_serialization() {
+        let config: AIConfig = serde_json::from_value(json!({
+            "allow_subagent_model_override": false,
+            "agent_model_defaults": {"subagents": {"default": {"kind": "fixed", "model_id": "fast"}}}
+        })).unwrap();
+        assert!(!config.allow_subagent_model_override);
+        let encoded = serde_json::to_value(&config).unwrap();
+        assert_eq!(encoded["allow_subagent_model_override"], false);
+        let restored: AIConfig = serde_json::from_value(encoded).unwrap();
+        assert!(!restored.allow_subagent_model_override);
+        assert_eq!(
+            serde_json::to_value(restored.agent_model_defaults).unwrap(),
+            serde_json::to_value(config.agent_model_defaults).unwrap()
+        );
     }
 }

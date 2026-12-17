@@ -12,8 +12,11 @@
 
   .root[data-has-context="true"] {
     background: var(--openbitfun-color-composer-context-background);
-    backdrop-filter: blur(var(--openbitfun-control-composer-context-blur));
-    -webkit-backdrop-filter: blur(var(--openbitfun-control-composer-context-blur));
+    /* A transparent composer must not blur a rectangular patch of the shared
+       wallpaper. The patch becomes especially visible while reading older
+       messages and looks like an unintended shadow beside the input. */
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
   .context {
@@ -30,6 +33,10 @@
     inline-size: 100%;
     flex-direction: column;
     gap: var(--openbitfun-space-2);
+  }
+
+  .body:has(> .queue > :global([data-openbitfun-component="chat-composer-queue"])) {
+    gap: 0;
   }
 
   .queue {

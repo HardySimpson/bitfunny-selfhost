@@ -3,6 +3,12 @@ use std::path::Path;
 
 pub const TOOL_CONTEXT_REMOTE_FILE_DELIVERY_KEY: &str = "remote_file_delivery_channel";
 
+/// The submitting desktop UI is on a peer device, not on the execution host.
+/// Hosts stamp this per-turn metadata at the Peer HostInvoke boundary. It must
+/// not be inferred from attached controllers, which may only observe a local
+/// turn. Kept separate from mobile/bot file delivery semantics.
+pub const TOOL_CONTEXT_PEER_DEVICE_CONTROL_KEY: &str = "peer_device_control";
+
 pub fn needs_computer_links_for_source(source: DialogTriggerSource) -> bool {
     matches!(
         source,
@@ -12,6 +18,8 @@ pub fn needs_computer_links_for_source(source: DialogTriggerSource) -> bool {
 
 pub fn remote_file_delivery_reminder() -> &'static str {
     r#"The user is messaging through a remote mobile or bot channel.
+
+This reader displays Markdown and downloadable workspace files. For a map, diagram, chart, or simulation, create a self-contained SVG or HTML file at a workspace-relative path and include its download link in your final answer, for example [Open map](computer://artifacts/map.svg). This reader cannot display FlowChat inline figures.
 
 When referencing a plan, report, presentation, spreadsheet, document, image, or archive, add `computer://` before the file path so the user can click to download it, for example [report.md](computer://artifacts/report.md)."#
 }

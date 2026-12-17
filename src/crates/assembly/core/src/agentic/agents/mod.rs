@@ -15,6 +15,7 @@ pub use definitions::custom::{CustomMode, CustomSubagent, CustomSubagentKind};
 #[cfg(feature = "external-sources")]
 pub(crate) use definitions::external::ExternalProvidedAgent;
 pub use definitions::hidden::{CodeReviewAgent, DeepReviewAgent, OpenBitFunAgent};
+use definitions::modes::PaperWritingAgent;
 pub use definitions::modes::{
     ClawMode, CoworkMode, CreativeHarness, DeepResearchMode, MinimalHarness, StandardHarness,
     UltimateHarness,
@@ -86,6 +87,7 @@ static EMPTY_PERMISSION_CONSTRAINTS: std::sync::LazyLock<PermissionConstraintLay
 pub fn standard_harness_tools() -> Vec<String> {
     vec![
         "AgentSpawn".to_string(),
+        "AgentFork".to_string(),
         "AgentSendInput".to_string(),
         "AgentControl".to_string(),
         "AgentList".to_string(),
@@ -113,7 +115,6 @@ pub fn standard_harness_tools() -> Vec<String> {
         "get_goal".to_string(),
         "create_goal".to_string(),
         "update_goal".to_string(),
-        "GenerativeUI".to_string(),
         "Skill".to_string(),
         "AskUserQuestion".to_string(),
         "ReviewPlatform".to_string(),
@@ -128,7 +129,6 @@ pub fn standard_harness_tools() -> Vec<String> {
         // further out than an hour, to Cron rather than holding the turn open
         // for the interval.
         "Cron".to_string(),
-        "PublishAppearance".to_string(),
         "PageManage".to_string(),
     ]
 }
@@ -288,6 +288,7 @@ mod tests {
 
         for collaboration_tool in [
             "AgentSpawn",
+            "AgentFork",
             "AgentSendInput",
             "AgentControl",
             "AgentList",
@@ -319,6 +320,7 @@ mod tests {
         let mut expected = shared_tools;
         expected.push("ComputerUse".to_string());
         expected.push("DesktopCard".to_string());
+        expected.push("GenOfficeFile".to_string());
         assert_eq!(StandardHarness::new().default_tools(), expected);
     }
 
@@ -333,6 +335,25 @@ mod tests {
 #[cfg(test)]
 mod desktop_tool_tests {
     use super::*;
+    #[test]
+    fn document_producing_modes_include_office_file_generation() {
+        let modes: Vec<Box<dyn Agent>> = vec![
+            Box::new(StandardHarness::new()),
+            Box::new(UltimateHarness::new()),
+            Box::new(CreativeHarness::new()),
+            Box::new(ClawMode::new()),
+        ];
+        for mode in modes {
+            assert!(
+                mode.default_tools()
+                    .iter()
+                    .any(|name| name == "GenOfficeFile"),
+                "{} should expose GenOfficeFile by default",
+                mode.id()
+            );
+        }
+    }
+
     #[test]
     fn main_desktop_modes_include_computer_use() {
         let modes: Vec<Box<dyn Agent>> = vec![

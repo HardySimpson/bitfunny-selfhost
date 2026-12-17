@@ -3,7 +3,8 @@ use crate::agentic::coordination::{
     get_global_coordinator, get_global_scheduler, DialogSubmissionPolicy, DialogTriggerSource,
 };
 use crate::agentic::tools::framework::{
-    Tool, ToolExposure, ToolRenderOptions, ToolResult, ToolUseContext, ValidationResult,
+    PermissionIntent, Tool, ToolExposure, ToolRenderOptions, ToolResult, ToolUseContext,
+    ValidationResult,
 };
 use crate::agentic::tools::workspace_paths::posix_style_path_is_absolute;
 use crate::service_agent_runtime::CoreServiceAgentRuntime;
@@ -48,6 +49,7 @@ impl SessionMessageTool {
     }
 
     fn forwarded_user_input_metadata(context: &ToolUseContext) -> serde_json::Map<String, Value> {
+        use openbitfun_agent_runtime::remote_file_delivery::TOOL_CONTEXT_PEER_DEVICE_CONTROL_KEY;
         use openbitfun_agent_runtime::user_questions::USER_INPUT_AVAILABLE_CONTEXT_KEY;
 
         let mut metadata = serde_json::Map::new();
@@ -59,6 +61,15 @@ impl SessionMessageTool {
             if is_boolean_fact {
                 metadata.insert(USER_INPUT_AVAILABLE_CONTEXT_KEY.to_string(), value.clone());
             }
+        }
+        if let Some(value @ Value::Bool(_)) = context
+            .custom_data
+            .get(TOOL_CONTEXT_PEER_DEVICE_CONTROL_KEY)
+        {
+            metadata.insert(
+                TOOL_CONTEXT_PEER_DEVICE_CONTROL_KEY.to_string(),
+                value.clone(),
+            );
         }
         metadata
     }
@@ -391,6 +402,37 @@ Allowed agent types when creating a session:
 
     fn is_readonly(&self) -> bool {
         false
+    }
+
+    fn permission_intents(
+        &self,
+        input: &Value,
+        context: &ToolUseContext,
+    ) -> OpenBitFunResult<Vec<PermissionIntent>> {
+        let workspace = input
+            .get("workspace")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .or_else(|| {
+                context
+                    .workspace
+                    .as_ref()
+                    .map(|workspace| workspace.root_path_string())
+            })
+            .unwrap_or_else(|| "current-workspace".into());
+        let target = input
+            .get("session_id")
+            .and_then(Value::as_str)
+            .or_else(|| input.get("session_name").and_then(Value::as_str))
+            .unwrap_or("new-session");
+        let mut intent = PermissionIntent::new(
+            "session.message",
+            vec![format!("{workspace}:session:{target}")],
+        );
+        if input.get("session_id").is_none() {
+            intent.save_resources.clear();
+        }
+        Ok(vec![intent])
     }
 
     async fn validate_input(
@@ -939,6 +981,23 @@ mod tests {
         assert_eq!(
             SessionMessageTool::target_agent_type_from_resolution(Some(" ".to_string())),
             None
+        );
+    }
+
+    #[test]
+    fn desktop_cards_session_message_preserves_peer_origin() {
+        use openbitfun_agent_runtime::remote_file_delivery::TOOL_CONTEXT_PEER_DEVICE_CONTROL_KEY;
+        let mut context = empty_context();
+        assert!(!SessionMessageTool::forwarded_user_input_metadata(&context)
+            .contains_key(TOOL_CONTEXT_PEER_DEVICE_CONTROL_KEY));
+        context.custom_data.insert(
+            TOOL_CONTEXT_PEER_DEVICE_CONTROL_KEY.into(),
+            Value::Bool(true),
+        );
+        assert_eq!(
+            SessionMessageTool::forwarded_user_input_metadata(&context)
+                [TOOL_CONTEXT_PEER_DEVICE_CONTROL_KEY],
+            true
         );
     }
 

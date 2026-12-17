@@ -2,12 +2,63 @@
 
 [中文](./README.zh-CN.md) | English
 
+## Responses connection settings
+
+In **Settings → Models → provider/model editor → Advanced settings**, choose
+**HTTP** or **WebSocket** for Responses models. Existing configurations keep
+HTTP with full context. WebSocket supports either full context or incremental
+context using `previous_response_id`, with `store: false` in both cases.
+HTTP cannot use incremental context, and there is no automatic transport switch.
+
+Provider settings are defaults for its Responses models. Editing a model creates
+an override; **Use provider settings** clears it. Choose WebSocket only for a
+provider that supports Responses WebSocket connections. An unsupported Peer host
+must be upgraded before these settings can be edited or tested there.
+
+
 ## Overview
 
 This directory contains OpenBitFun’s **Web UI** (React + TypeScript). The same frontend codebase is reused by:
 
 - **Desktop**: loaded via **Tauri**
 - **Server/Web**: built into static assets and served by the backend
+
+## Markdown in conversations
+
+Use `~~text~~` for strikethrough. Single tildes stay literal, so ranges such as
+`24~30°C` and `1~2mm` can appear in the same paragraph. Escaped tildes (`\~`)
+and tildes inside code stay literal too. This applies to streamed and completed
+replies, including replies containing math; saved message text is unchanged.
+
+## Closing tabs with the keyboard
+
+In Desktop, **Ctrl+W** on Windows/Linux or **Cmd+W** on macOS closes the current
+tab in the region you are using. From the conversation area it closes the
+conversation tab; from the file or terminal area it closes that area's current
+tab. Split views use the focused group. An empty content pane does not close a
+conversation in the other pane.
+
+The shortcut uses the same unsaved-change checks and terminal lifecycle as the
+tab's close button. Existing custom bindings for **Close tab** continue to apply
+to both regions. Dialogs and held-key repeats do not close additional tabs.
+Numbered tab selection, reopening a closed tab and layout shortcuts also stay
+with their owning canvas. Recording a new binding in Settings captures the key
+without executing the existing command.
+
+## Opening web links
+
+In **Settings → Tools → Browser & desktop control → Web links**, choose whether
+conversation links open in the **Built-in browser** or the **System default
+browser**. The choice applies immediately and is saved on this device, including
+while viewing remote workspaces or switching peers. Existing installs keep the
+built-in default until you change it.
+In a Web deployment, the external option opens a new tab in the current browser.
+Changes also synchronize to other open pages sharing this device's local storage.
+
+Right-click a link to choose either browser for that click. Modifier-clicks
+continue to open the external browser; supported PR/MR links keep their review
+panel behavior. This preference does not change the browser used by agent
+browser control, or the separate mobile/IM and headless dispatch surfaces.
 
 ## Creating a project
 
@@ -44,6 +95,34 @@ Folder addition uses the system picker on this computer and an environment-scope
 All folders in one project must belong to the same connection/environment; remove
 the selected folders before changing either source dimension.
 The form does not show recent projects.
+
+## Connecting Magpie
+
+Open **Settings → Models → Model sources → Detect Magpie**. The inline panel
+checks gateway identity and reads its published model catalog without sending
+an inference request. Start Magpie (or run a Magpie server) on the OpenBitFun host;
+the default address is `http://127.0.0.1:3425/v1` with `magpie-openbitfun` as
+the local app identity. Enter a custom address for another port or reverse proxy.
+Remote/Docker gateways require a gateway key created in Magpie.
+Loopback gateways connect directly on that host even when an outbound model proxy
+is enabled; remote gateway addresses keep the configured proxy policy.
+
+Select the desired models or routing groups and choose **Add models**. They appear
+in **All models**, where they can be tested, assigned as defaults, or added to
+OpenBitFun model pools. Magpie manages the members and routing inside its own
+groups. **Manage models** reopens existing gateways; refreshing never deletes
+saved models, defaults or pool references. Missing entries are shown explicitly.
+
+Discovery runs on the selected OpenBitFun inference host, including Desktop and
+CLI peers; an SSH workspace does not move inference onto that SSH machine. Older
+peers show an unsupported state and retain manual gateway configuration. Remote
+control and detached jobs use the host's saved models through their existing
+model-selection paths; they do not need this settings panel attached. Directory
+access does not establish that inference works. Use the model's connection test
+when you want to send an actual inference request.
+
+Chat Completions is the import default. Use the existing model editor for
+Responses, Anthropic Messages, or manual setup when detection is unavailable.
 
 ## MCP configuration
 
@@ -297,14 +376,13 @@ open the model picker. **Refresh models** fetches the account's current list
 without signing out or reopening the editor. Saved models remain selectable;
 you can also enter a provider-supported model ID manually.
 
-Antigravity queries its authenticated `fetchAvailableModels` endpoint; Codex
-uses its subscription catalog, including models unavailable through the public
-OpenAI API. For OpenCode, choose Go/Zen and a model; OpenBitFun selects the
+Codex uses its subscription catalog, including models unavailable through the
+public OpenAI API. For OpenCode, choose Go/Zen and a model; OpenBitFun selects the
 matching Chat Completions, Responses, or Messages protocol from the account catalog.
 xAI and Hermes query their model endpoints. Hermes uses Chat Completions with
 Nous OAuth bearer authentication for all models, including `anthropic/*`, matching
 the current upstream default while its native Messages cache issue is unresolved.
-Saved model IDs and subscription credentials remain valid.
+Saved model IDs and supported subscription credentials remain valid.
 
 Subscription login supplies the required authentication and account headers even
 if a saved model used custom-header replace mode. There is no need to paste tokens
@@ -315,8 +393,8 @@ The account's returned IDs determine availability. A familiar or older ID does
 not prove the underlying model is outdated, and a model advertised by a vendor
 is not necessarily available through every subscription or OAuth client. A
 failed subscription lookup shows an error instead of presenting preset models
-as an account result. Antigravity browser login requires the local desktop;
-device-code login can authorize the other providers from another browser.
+as an account result. Antigravity subscription imports from earlier versions
+remain readable for cleanup but are rejected at runtime.
 
 ## Gitee pull requests
 
@@ -523,3 +601,28 @@ partial view of available events. Peer detail bodies remain owned by the canonic
 record replica. This observer UI adds no runtime or filesystem dependency for
 Remote Control or Detached Dispatch jobs. Automated fixtures simulate these routing
 and device-switch contracts; live remote and native visual checks remain manual.
+
+### Subagent model selection policy
+
+In **Settings → Execution → Subagents**, **Allow agents to choose subagent models**
+controls `ai.allow_subagent_model_override` on the executing host. It defaults to
+`true`, including when loading older configurations. When disabled, AgentSpawn, AgentFork,
+AgentSendInput, legacy Task and LaunchReviewAgent omit `model_id` from model-facing
+schemas and related instructions. Calls that still supply the field fail before
+launching or switching a subagent; remove the argument to use configured models.
+Configured defaults, model pools, Agent-specific models and backend-owned Review
+model preferences remain effective. Existing running agents keep their models.
+
+The next tool catalog reflects a setting change, including deferred tool specs
+and PTC bindings; execution rechecks the current host setting. SSH workspaces,
+mobile/IM controllers and detached jobs use the execution host's policy. In Peer
+Device Mode, the setting belongs to the peer; hosts must advertise
+`subagent_model_override_policy_v1`. Older hosts show an unsupported setting rather
+than saving a value they cannot enforce.
+
+`AgentFork` launches a background agent with a copy of the current conversation
+context and the current agent type. It takes `agent_id`, `prompt`, and optionally
+`model_id`; it does not accept `agent_type`. Use `AgentSpawn` for a fresh specialist
+conversation. Both return `bg_task_id` and support the existing AgentWait,
+AgentSendInput, and AgentControl workflow. Forks retain the existing workspace,
+permission, and nested-delegation constraints.

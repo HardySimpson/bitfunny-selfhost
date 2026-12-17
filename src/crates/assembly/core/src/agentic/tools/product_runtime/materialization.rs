@@ -27,6 +27,7 @@ const PRODUCT_TOOL_REGISTRATION_ORDER: &[&str] = &[
     "Write",
     "Edit",
     "Delete",
+    "GenOfficeFile",
     "ExecCommand",
     "WriteStdin",
     "ExecControl",
@@ -34,6 +35,7 @@ const PRODUCT_TOOL_REGISTRATION_ORDER: &[&str] = &[
     "ListModels",
     "Task",
     "AgentSpawn",
+    "AgentFork",
     "AgentSendInput",
     "AgentControl",
     "AgentList",
@@ -63,7 +65,6 @@ const PRODUCT_TOOL_REGISTRATION_ORDER: &[&str] = &[
     "ReadMCPResource",
     "ListMCPPrompts",
     "GetMCPPrompt",
-    "GenerativeUI",
     "Worktree",
     "ReviewPlatform",
     "InitMiniApp",
@@ -71,7 +72,6 @@ const PRODUCT_TOOL_REGISTRATION_ORDER: &[&str] = &[
     "PublishMiniApp",
     "MiniAppBrowser",
     "FrontendWorkbench",
-    "PublishAppearance",
     "PageManage",
     "PageDeploy",
     "PagePublish",
@@ -117,6 +117,8 @@ impl StaticToolProviderFactory<dyn Tool> for ProductConcreteToolFactory {
             "Write" => Some(Arc::new(FileWriteTool::new())),
             "Edit" => Some(Arc::new(FileEditTool::new())),
             "Delete" => Some(Arc::new(DeleteFileTool::new())),
+            #[cfg(feature = "tools-office-documents")]
+            "GenOfficeFile" => Some(Arc::new(GenOfficeFileTool::new())),
             "ExecCommand" => Some(Arc::new(ExecCommandTool::new())),
             "WriteStdin" => Some(Arc::new(WriteStdinTool::new())),
             "ExecControl" => Some(Arc::new(ExecControlTool::new())),
@@ -125,6 +127,7 @@ impl StaticToolProviderFactory<dyn Tool> for ProductConcreteToolFactory {
             "OpenBitFunControl" => Some(Arc::new(OpenBitFunControlTool::new())),
             "Task" => Some(Arc::new(TaskTool::new())),
             "AgentSpawn" => Some(Arc::new(AgentSpawnTool::new())),
+            "AgentFork" => Some(Arc::new(AgentForkTool::new())),
             "AgentSendInput" => Some(Arc::new(AgentSendInputTool::new())),
             "AgentControl" => Some(Arc::new(AgentControlTool::new())),
             "AgentList" => Some(Arc::new(AgentListTool::new())),
@@ -163,8 +166,6 @@ impl StaticToolProviderFactory<dyn Tool> for ProductConcreteToolFactory {
             "ListMCPPrompts" => Some(Arc::new(ListMCPPromptsTool::new())),
             #[cfg(feature = "tools-mcp")]
             "GetMCPPrompt" => Some(Arc::new(GetMCPPromptTool::new())),
-            #[cfg(feature = "tools-miniapp")]
-            "GenerativeUI" => Some(Arc::new(GenerativeUITool::new())),
             #[cfg(feature = "tools-git")]
             "Worktree" => Some(Arc::new(WorktreeTool::new())),
             #[cfg(feature = "tools-git")]
@@ -179,8 +180,6 @@ impl StaticToolProviderFactory<dyn Tool> for ProductConcreteToolFactory {
             "MiniAppBrowser" => Some(Arc::new(MiniAppBrowserTool::new())),
             #[cfg(feature = "tools-creation")]
             "FrontendWorkbench" => Some(Arc::new(FrontendWorkbenchTool::new())),
-            #[cfg(feature = "tools-miniapp")]
-            "PublishAppearance" => Some(Arc::new(PublishAppearanceTool::new())),
             #[cfg(feature = "tools-pages")]
             "PageManage" => Some(Arc::new(PageManageTool::new())),
             #[cfg(feature = "tools-pages")]
@@ -268,6 +267,11 @@ mod tests {
                 ToolPackFeatureGroup::ImageAnalysis,
                 &["view_image", "analyze_image"][..],
                 cfg!(feature = "tools-image-analysis"),
+            ),
+            (
+                ToolPackFeatureGroup::OfficeDocuments,
+                &["GenOfficeFile"][..],
+                cfg!(feature = "tools-office-documents"),
             ),
         ] {
             let result = create_product_tool_registry_from_plan(

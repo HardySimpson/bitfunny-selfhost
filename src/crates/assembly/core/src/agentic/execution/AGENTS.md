@@ -398,8 +398,8 @@ and coordinate metadata through the provider wire converters:
 cargo test -p openbitfun-core --no-default-features --features agent-runtime,git,tools-computer-use --lib computer_use_pixels_and_geometry_reach_real_provider_wire
 ```
 
-For configured image limits, legacy tool-image history, plain continuation after
-a provider rejection, and user attachment admission:
+For configured limits on pending images, text references to earlier tool
+observations on a plain continuation, and user attachment admission:
 
 ```bash
 cargo test --locked -p openbitfun-core --no-default-features --features agent-runtime,git --lib -- configured_image_limit input_image_count
@@ -432,3 +432,13 @@ cargo test --locked -p openbitfun-core --no-default-features --features agent-ru
 
 This delayed loopback HTTP fixture separates response headers, metadata and model
 output. It does not exercise a real provider or remote host.
+
+For on-demand context composition, compression/fork recovery without display
+snapshots, and request-ledger independence:
+
+```bash
+cargo test --locked -p openbitfun-core --no-default-features --features agent-runtime,git --lib -- current_context_estimate context_composition account_attempt_ledger_keeps_failed_usage_actual_accounts_and_idempotent_events
+```
+
+These local fixtures cover read-only persistence and typed estimates, not live
+remote workspace, Peer, relay, or detached transports.

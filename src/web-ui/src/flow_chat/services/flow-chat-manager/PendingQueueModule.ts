@@ -276,7 +276,10 @@ class PendingQueueManager {
   }
 
   remove(sessionId: string, id: string): boolean {
-    const surfaceId = getActiveSurfaceId();
+    return this.removeForSurface(getActiveSurfaceId(), sessionId, id);
+  }
+
+  removeForSurface(surfaceId: DeviceSurfaceId, sessionId: string, id: string): boolean {
     const key = this.queueKey(sessionId, surfaceId);
     const items = this.queues.get(key);
     if (!items) return false;
@@ -287,6 +290,21 @@ class PendingQueueManager {
     } else {
       this.queues.set(key, next);
     }
+    this.persist(sessionId, surfaceId);
+    this.notifySurface(surfaceId, sessionId);
+    return true;
+  }
+
+  /** Reorder saved work without changing payloads, retry state, or active sends. */
+  reorder(sessionId: string, id: string, beforeId: string | null): boolean {
+    const items = this.queues.get(this.queueKey(sessionId));
+    if (!items || items.some(item => item.status === 'sending' || item.status === 'sending_now')) return false;
+    const from = items.findIndex(item => item.id === id);
+    if (from < 0 || beforeId === id || (beforeId !== null && !items.some(item => item.id === beforeId))) return false;
+    const next = [...items];
+    const [item] = next.splice(from, 1);
+    next.splice(beforeId === null ? next.length : next.findIndex(value => value.id === beforeId), 0, item);
+    this.queues.set(this.queueKey(sessionId), next);
     this.persist(sessionId);
     this.notify(sessionId);
     return true;
@@ -311,13 +329,17 @@ class PendingQueueManager {
   }
 
   setStatus(sessionId: string, id: string, status: QueuedMessage['status']): void {
-    const items = this.queues.get(this.queueKey(sessionId));
+    this.setStatusForSurface(getActiveSurfaceId(), sessionId, id, status);
+  }
+
+  setStatusForSurface(surfaceId: DeviceSurfaceId, sessionId: string, id: string, status: QueuedMessage['status']): void {
+    const items = this.queues.get(this.queueKey(sessionId, surfaceId));
     if (!items) return;
     const idx = items.findIndex(item => item.id === id);
     if (idx === -1) return;
     items[idx] = { ...items[idx], status };
-    this.persist(sessionId);
-    this.notify(sessionId);
+    this.persist(sessionId, surfaceId);
+    this.notifySurface(surfaceId, sessionId);
   }
 
   /** Update a still-pending payload atomically without changing FIFO identity or attachments. */

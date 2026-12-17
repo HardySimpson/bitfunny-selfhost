@@ -2,7 +2,7 @@ import { readModelSelections } from '@/infrastructure/config/services/modelSelec
 import { readProjectDefaults } from '@/infrastructure/config/services/ProjectDefaultsService';
 import { workspaceManager } from '@/infrastructure/services/business/workspaceManager';
 import { supportsModelPools } from '@/infrastructure/api/service-api/ModelPoolAPI';
-import { acpClientIdFromAgentType } from '../../utils/acpSession';
+import { acpClientIdFromAgentType, isAcpFlowSession } from '../../utils/acpSession';
 import { hostQueueSupported, hostDialogQueue, queueImageAttachments } from '../../services/hostDialogQueue';
 import { promoteAcceptedHostMessage } from '../../services/hostQueueSubmission';
 import { requireSessionOwningWorkspaceId, sessionOwningWorkspaceId } from '../../utils/sessionOrdering';
@@ -21,7 +21,7 @@ import { ACPClientAPI } from '@/infrastructure/api/service-api/ACPClientAPI';
 import { sessionAPI } from '@/infrastructure/api/service-api/SessionAPI';
 import { worktreeAPI } from '@/infrastructure/api/service-api/WorktreeAPI';
 import { createLogger } from '@/shared/utils/logger';
-import { getActiveSurfaceScope } from '@/infrastructure/peer-device/deviceSurface';
+import { getActiveSurfaceScope, isLocalSurface, type SurfaceScope } from '@/infrastructure/peer-device/deviceSurface';
 import { stateMachineManager } from '../../state-machine';
 import { SessionExecutionEvent, SessionExecutionState } from '../../state-machine/types';
 import type { FlowChatContext, SessionConfig, DialogTurn } from '../../services/flow-chat-manager/types';
@@ -29,6 +29,7 @@ import type {
   SessionCascadeRemoval,
   SessionCreationSeed,
   SessionDriver,
+  CompactSessionResult,
   StartTurnInput,
   StartTurnResult,
   SubmissionPlan,
@@ -57,28 +58,74 @@ import { inheritReviewPermissionMode } from '../../services/inheritReviewPermiss
 const log = createLogger('LocalSessionDriver');
 
 async function syncCreatedSessionTitle(
-  context: FlowChatContext,
   sessionId: string,
   descriptor: SessionCreationSeed['titleDescriptor'],
   workspaceId: string,
   surfaceScope: SessionCreationSeed['surfaceScope'],
 ): Promise<void> {
   try {
-    const title = await initializeSessionTitleMetadata(sessionId, descriptor, workspaceId, surfaceScope);
-    if (title.workspaceSessionNumber === undefined) return;
-    context.flowChatStore.setState(state => {
-      const current = state.sessions.get(sessionId);
-      // A title generated or edited meanwhile owns the display; keep it.
-      if (!current || current.titleSource !== 'i18n') return state;
-      return { ...state, sessions: new Map(state.sessions).set(sessionId, {
-        ...current, workspaceSessionNumber: title.workspaceSessionNumber,
-      }) };
-    });
+    await initializeSessionTitleMetadata(sessionId, descriptor, workspaceId, surfaceScope);
   } catch (error) {
-    // A surface change abandons this projection; the session itself was
-    // created and the next catalog read carries the host-owned number.
+    // A surface change only abandons title synchronization. The host session exists.
     log.debug('Skipped created session title synchronization', { sessionId, error });
   }
+}
+
+/**
+ * Long enough for a genuine stop's terminal event to cross a slow relay link:
+ * the host's drain window plus several round trips.
+ */
+const STALE_STOP_REPAIR_DELAY_MS = 8000;
+
+/**
+ * A stop for a turn the host no longer runs settles nothing there: the host
+ * either acknowledges it without an event (FINISHING forever) or fails it
+ * because the session is not loaded (back to PROCESSING). Either way this
+ * window keeps a phantom running turn. On a device surface, if the stop has
+ * not settled after the host's drain window, re-read the session from the
+ * host: its record projects a turn without a live executor as settled, and a
+ * turn that really is still running stays running.
+ */
+function scheduleStaleStopRepair(
+  context: FlowChatContext,
+  scope: SurfaceScope,
+  sessionId: string,
+  turnId: string,
+): void {
+  if (isLocalSurface(scope.surfaceId)) return;
+  const stillUnsettled = () => {
+    const machine = stateMachineManager.get(sessionId);
+    const state = machine?.getCurrentState();
+    return scope.isCurrent()
+      && machine?.getContext().currentDialogTurnId === turnId
+      && (state === SessionExecutionState.PROCESSING || state === SessionExecutionState.FINISHING);
+  };
+  setTimeout(() => {
+    if (!stillUnsettled()) return;
+    log.warn('Stop did not settle; re-reading the session from its host', { sessionId, turnId });
+    void context.flowChatStore.reloadRelaySessionFromHost(sessionId).then(() => {
+      if (!scope.isCurrent()) return;
+      const latest = context.flowChatStore.getState().sessions.get(sessionId)?.dialogTurns.at(-1);
+      const state = stateMachineManager.getCurrentState(sessionId);
+      // The authoritative record settled the stopped turn; its cancellation gate
+      // has nothing left to wait for.
+      if (latest?.id === turnId && ['completed', 'cancelled', 'error'].includes(latest.status)
+        && state !== SessionExecutionState.PROCESSING && state !== SessionExecutionState.FINISHING) {
+        context.userCancelledSessionIds.delete(sessionId);
+      }
+    }).catch(error => {
+      log.warn('Failed to re-read the session after an unsettled stop', { sessionId, turnId, error });
+      // The re-read replaced the live subscription. Hand it to the regular
+      // reconnect path (backoff retry) instead of leaving the session unread.
+      // Lazy import: the refresh module reaches the driver registry.
+      if (scope.isCurrent()) {
+        void import('../../services/flow-chat-manager/PeerSessionRefreshModule')
+          .then(({ requestRuntimeProjectionRepair }) => {
+            if (scope.isCurrent()) requestRuntimeProjectionRepair(sessionId);
+          });
+      }
+    });
+  }, STALE_STOP_REPAIR_DELAY_MS);
 }
 
 export const localSessionDriver: SessionDriver = {
@@ -137,7 +184,7 @@ export const localSessionDriver: SessionDriver = {
         : resolveReasoningPresetForSessionCreation(explicitModelName)
     );
 
-    if (seed.draftId && agentType !== 'Claw' && !config.executionTargetRequest) {
+    if (seed.draftId && !config.executionTargetRequest) {
       if (!workspaceId) throw new Error('Draft workspace ID is unavailable');
       // Both reads only depend on the model already resolved above.
       const [reasoningPreset, maxContextTokens] = await Promise.all([
@@ -202,11 +249,8 @@ export const localSessionDriver: SessionDriver = {
       executionTarget: response.executionTarget,
     };
 
-    // The session exists on the host already; its default title renders from
-    // the descriptor at once. Synchronize the host-owned title identity and
-    // workspace session number off the creation critical path (three metadata
-    // round trips, each a relay round trip in Peer Device Mode), the same way
-    // a materialized draft does.
+    // Render the default title immediately and persist its descriptor off the
+    // creation critical path, including when metadata is reached via a relay.
     context.flowChatStore.createSession(
       response.sessionId,
       resolvedConfig,
@@ -220,7 +264,7 @@ export const localSessionDriver: SessionDriver = {
       titleDescriptor,
     );
     void syncCreatedSessionTitle(
-      context, response.sessionId, titleDescriptor,
+      response.sessionId, titleDescriptor,
       requireSessionOwningWorkspaceId({ config: resolvedConfig }), surfaceScope,
     );
 
@@ -262,7 +306,27 @@ export const localSessionDriver: SessionDriver = {
     }
 
     if (session.draft?.phase !== 'editing') {
-      await sessionAPI.archiveSession(sessionId, requireSessionOwningWorkspaceId(session));
+      const workspaceId = requireSessionOwningWorkspaceId(session);
+      try {
+        await sessionAPI.archiveSession(sessionId, workspaceId);
+      } catch (error) {
+        scope.assertCurrent('verify failed session archive');
+        // A failed ACP startup may have removed its provisional host record
+        // after a catalog read projected it. Only discard an untouched empty
+        // projection after the same host confirms the record is absent.
+        if (!isAcpFlowSession(session) || session.historyState !== 'metadata-only'
+          || session.persistedTurnCount !== 0 || session.dialogTurns.length !== 0
+          || removal.removedSessionIds.length !== 1) throw error;
+        let metadata;
+        try {
+          metadata = await sessionAPI.loadSessionMetadata(sessionId, workspaceId);
+        } catch {
+          scope.assertCurrent('verify failed session archive');
+          throw error;
+        }
+        scope.assertCurrent('verify failed session archive');
+        if (metadata !== null || context.flowChatStore.getState().sessions.get(sessionId) !== session) throw error;
+      }
       scope.assertCurrent('complete session archive');
     }
 
@@ -317,6 +381,8 @@ export const localSessionDriver: SessionDriver = {
   },
 
   async cancel(context: FlowChatContext, sessionId: string): Promise<boolean> {
+    const scope = getActiveSurfaceScope();
+    const originalTurnId = stateMachineManager.get(sessionId)?.getContext().currentDialogTurnId;
     const currentState = stateMachineManager.getCurrentState(sessionId);
     if (currentState !== SessionExecutionState.PROCESSING) {
       return false;
@@ -328,6 +394,9 @@ export const localSessionDriver: SessionDriver = {
       sessionId,
       SessionExecutionEvent.USER_CANCEL,
     );
+    scope.assertCurrent('apply cancellation outcome');
+    const currentTurnId = stateMachineManager.get(sessionId)?.getContext().currentDialogTurnId;
+    if (currentTurnId && currentTurnId !== originalTurnId) return false;
     const settledInFinishing = success
       && stateMachineManager.getCurrentState(sessionId) === SessionExecutionState.FINISHING;
     if (!settledInFinishing) {
@@ -338,6 +407,7 @@ export const localSessionDriver: SessionDriver = {
       markCurrentTurnItemsAsCancelled(context, sessionId);
       cleanupSessionBuffers(context, sessionId);
     }
+    if (originalTurnId) scheduleStaleStopRepair(context, scope, sessionId, originalTurnId);
 
     return settledInFinishing;
   },
@@ -348,18 +418,20 @@ export const localSessionDriver: SessionDriver = {
     return { kind: 'queue' };
   },
 
-  async compactSession(context: FlowChatContext, sessionId: string): Promise<void> {
+  async compactSession(context: FlowChatContext, sessionId: string, turnId?: string): Promise<CompactSessionResult> {
     const session = context.flowChatStore.getState().sessions.get(sessionId);
     if (!session) {
       throw new Error(`Session does not exist: ${sessionId}`);
     }
-    await agentAPI.compactSession({
+    const response = await agentAPI.compactSession({
       sessionId,
+      turnId,
       workspaceId: sessionOwningWorkspaceId(session),
       workspacePath: sessionProjectWorkspacePath(session),
       remoteConnectionId: session.remoteConnectionId,
       remoteSshHost: session.remoteSshHost,
     });
+    return { accepted: response.success, turnId: response.turnId };
   },
 
   async runUsageReport(

@@ -52,7 +52,11 @@
     "copyFilePath": "复制文件路径"
   },
   "imageLightbox": {
-    "label": "图片预览"
+    "label": "图片预览",
+    "copy": "复制图片",
+    "copySuccess": "图片已复制到剪贴板",
+    "copyFailed": "复制图片失败",
+    "copyCrossOrigin": "无法在此复制来自其他网站的图片"
   },
   "mermaidBlock": {
     "renderFailed": "图表渲染失败",
@@ -340,6 +344,7 @@
     "close": "关闭",
     "closeBtwTitle": "关闭侧问？",
     "confirmCloseBtw": "关闭后对话将消失，无法恢复。",
+    "skipCloseBtwConfirmation": "不再提示",
     "saveBtwAsFork": "保存为 Fork 会话",
     "saveBtwFailed": "保存失败，侧问已保留，请重试。",
     "closeBtwFailed": "暂时无法关闭侧问，标签页已保留，请重试。",

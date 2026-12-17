@@ -4,8 +4,10 @@ pub mod client;
 pub mod diagnostics;
 #[cfg(feature = "local-tokenizer")]
 pub mod local_tokenizer;
+pub mod magpie;
 pub mod model_selector;
 pub mod models_dev;
+pub mod permission;
 pub mod providers;
 pub mod round_router;
 pub mod stream;
@@ -14,6 +16,8 @@ pub mod subscription_auth;
 pub mod tool_call_accumulator;
 pub mod trace;
 pub mod types;
+#[cfg(feature = "vision-input")]
+pub mod vision_tokens;
 
 pub use client::{AIClient, StreamOptions, StreamResponse};
 pub use model_selector::{

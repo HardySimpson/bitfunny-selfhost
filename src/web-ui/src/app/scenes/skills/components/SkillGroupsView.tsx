@@ -4,7 +4,6 @@ import {
   type MenuEntry,
 } from '@openbitfun/ui';
 import { useI18n } from '@/infrastructure/i18n/hooks/useI18n';
-import { confirmDialog } from '@/infrastructure/confirm-dialog';
 import { isSurfaceChangedError } from '@/infrastructure/peer-device/deviceSurface';
 import type { UserSkillGroup } from '@/infrastructure/config/types';
 import {
@@ -87,11 +86,7 @@ export default function SkillGroupsView({ searchQuery, skills, collection, catal
   };
 
   const remove = async (group: UserSkillGroup) => {
-    const confirmed = await confirmDialog({
-      title: t('groups.deleteTitle'), message: t('groups.deleteMessage', { name: group.name }),
-      confirmText: t('groups.delete'), cancelText: t('groups.cancel'), confirmDanger: true, type: 'warning',
-    });
-    if (confirmed && collection.scope.isCurrent()) await mutate(current => deleteUserSkillGroup(current, group));
+    if (collection.scope.isCurrent()) await mutate(current => deleteUserSkillGroup(current, group));
   };
 
   const renderGroup = (group: ResolvedSkillGroup) => {
@@ -105,7 +100,8 @@ export default function SkillGroupsView({ searchQuery, skills, collection, catal
       { id: 'down', label: t('groups.moveDown'), disabled: index === collection.groups.length - 1,
         onSelect: () => { if (original) void mutate(current => moveUserSkillGroup(current, original.id, 1)); } },
       { id: 'delete', label: t('groups.delete'), tone: 'danger',
-        onSelect: () => { if (original) void remove(original); } },
+        confirmation: { description: t('groups.deleteMessage', { name: group.label }), confirmText: t('groups.delete'), cancelText: t('groups.cancel') },
+        onSelect: async () => { if (original) await remove(original); } },
     ];
     return (
       <div key={group.id} role="row" className="skill-groups__row" data-overflow-trigger
@@ -135,7 +131,7 @@ export default function SkillGroupsView({ searchQuery, skills, collection, catal
 
   const renderSection = (label: string, sectionGroups: ResolvedSkillGroup[]) => (
     <section className="skill-groups__section" aria-label={label}>
-      <div className="skill-groups__list" role="table" aria-label={label}
+      <div className="skill-groups__list" data-openbitfun-reading-surface="self" role="table" aria-label={label}
         data-openbitfun-scene="skills" data-openbitfun-part="groupTable">
         <div className="skill-groups__list-header" role="row"
           data-openbitfun-scene="skills" data-openbitfun-part="groupListHeader">
@@ -173,17 +169,17 @@ export default function SkillGroupsView({ searchQuery, skills, collection, catal
           {t('groups.create')}
         </Button>
       </header>
-      <div className="skills-main__toolbar" data-openbitfun-scene="skills" data-openbitfun-part="toolbar">
+      <div className="skills-main__toolbar" data-openbitfun-reading-surface="before" data-openbitfun-scene="skills" data-openbitfun-part="toolbar">
         <IconButton aria-label={t('groups.refresh')} title={t('groups.refresh')} icon={<Icon name="refresh" />}
           size="sm" disabled={collection.saving || collection.loading || catalogLoading} onClick={onRefresh} />
       </div>
       {collection.loading && <LoadingState size="sm" role="status">{t('groups.loading')}</LoadingState>}
       {collection.error ? (
-        <p role="alert" className="skill-groups__notice">{skillGroupErrorMessage(collection.error, t, 'load')}</p>
+        <p role="alert" className="skill-groups__notice" data-openbitfun-reading-surface="before">{skillGroupErrorMessage(collection.error, t, 'load')}</p>
       ) : null}
-      {actionError && <p role="alert" className="skill-groups__notice">{actionError}</p>}
+      {actionError && <p role="alert" className="skill-groups__notice" data-openbitfun-reading-surface="before">{actionError}</p>}
       {!catalogLoading && (!catalogReady || catalogIncomplete) && (
-        <p role="status" className="skill-groups__notice">{t('groups.catalogUnavailable')}</p>
+        <p role="status" className="skill-groups__notice" data-openbitfun-reading-surface="before">{t('groups.catalogUnavailable')}</p>
       )}
       {collection.ready && (
         <ScrollArea className="skill-groups__sections" data-openbitfun-scene="skills" data-openbitfun-part="groupList">

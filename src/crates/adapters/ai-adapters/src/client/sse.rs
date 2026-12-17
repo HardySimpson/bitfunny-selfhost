@@ -101,7 +101,7 @@ fn format_transport_error(label: &str, error: &reqwest::Error) -> String {
     message
 }
 
-fn transport_provider_error(label: &str, error: &reqwest::Error) -> AiProviderError {
+pub(super) fn transport_provider_error(label: &str, error: &reqwest::Error) -> AiProviderError {
     // send() has not yielded a response or any model output. Preserve reqwest's
     // typed cause: OS-localized messages and URL text cannot classify transport.
     let category = if error.is_timeout() {
@@ -129,7 +129,7 @@ fn provider_error_code(body: &str) -> Option<String> {
     })
 }
 
-fn http_provider_error(
+pub(crate) fn http_provider_error(
     label: &str,
     status: StatusCode,
     error_text: &str,
@@ -152,7 +152,7 @@ fn http_provider_error(
     error
 }
 
-fn is_provider_concurrency_limit(status: StatusCode, body: &str) -> bool {
+pub(super) fn is_provider_concurrency_limit(status: StatusCode, body: &str) -> bool {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
         return false;
     };
@@ -239,7 +239,7 @@ fn body_recovery_hint_ms(body: &str, now: i64) -> Option<u64> {
         })
 }
 
-fn provider_recovery_hint_ms(headers: &HeaderMap, body: &str) -> Option<u64> {
+pub(crate) fn provider_recovery_hint_ms(headers: &HeaderMap, body: &str) -> Option<u64> {
     let header = retry_after_hint_ms(headers);
     let body = body_recovery_hint_ms(body, Utc::now().timestamp());
     header.max(body)
@@ -267,7 +267,7 @@ fn retry_delay_ms(attempt: usize, headers: &HeaderMap, status: StatusCode) -> u6
     }
 }
 
-struct ManagedResponseStream {
+pub(super) struct ManagedResponseStream {
     inner: UnboundedReceiverStream<Result<UnifiedResponse>>,
     handler_cancel: CancellationToken,
     handler_task: Option<JoinHandle<()>>,
@@ -276,7 +276,7 @@ struct ManagedResponseStream {
 }
 
 impl ManagedResponseStream {
-    fn new(
+    pub(super) fn new(
         rx: mpsc::UnboundedReceiver<Result<UnifiedResponse>>,
         handler_cancel: CancellationToken,
         handler_task: JoinHandle<()>,
@@ -538,7 +538,7 @@ where
                         error_kind,
                         provider_recovery_hint_ms(&headers, &error_text),
                     );
-                    if error_body_timed_out {
+                    if error_body_timed_out && status != StatusCode::PAYLOAD_TOO_LARGE {
                         // Keep the HTTP status, but do not report a partially
                         // received 403 as a confirmed credential failure.
                         provider_error.category = ErrorCategory::Timeout;
@@ -552,19 +552,17 @@ where
                         max_tries,
                         error
                     );
-                    last_error = Some(error);
                     if let Some(trace) = trace.as_ref() {
                         trace
                             .sink
-                            .request_attempt_failed(
-                                trace_handle.as_ref(),
-                                &last_error
-                                    .as_ref()
-                                    .map(ToString::to_string)
-                                    .unwrap_or_else(|| "unknown error".to_string()),
-                            )
+                            .request_attempt_failed(trace_handle.as_ref(), &error.to_string())
                             .await;
                     }
+                    // Repeating the same oversized body cannot make it fit.
+                    if status == StatusCode::PAYLOAD_TOO_LARGE {
+                        return Err(error);
+                    }
+                    last_error = Some(error);
 
                     if !fallback_used && !error_body_timed_out {
                         if let Some(adapted_body) =
@@ -1501,6 +1499,7 @@ mod tests {
                 skip_ssl_verify: false,
                 custom_request_body: None,
                 custom_request_body_mode: None,
+                responses: None,
             })
             .with_request_authorization(authorization.clone());
             let scope =

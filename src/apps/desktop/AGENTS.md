@@ -103,6 +103,30 @@ The `devtools` Cargo feature exists for debugging UI/UX in the desktop app. When
 
 ## Verification
 
+For ACP cancellation request compatibility, run
+`cargo test --locked -p openbitfun-desktop --no-default-features --lib acp_cancel_request`.
+It covers legacy payload deserialization/round trips and the optional Turn binding.
+Native ACP queue recovery uses the focused runner in `tests/e2e/AGENTS.md`.
+
+Application updates use the official `tauri-plugin-updater` for discovery,
+download and signature verification. `src/update_maintenance` owns native
+authorization, publication/recovery and Windows process handoff; keep those
+behaviors out of third-party source patches. Installation of a verified cached
+package must not require another update-server request.
+
+For updater adapter and persisted-record changes, run:
+
+```bash
+cargo test --locked -p openbitfun-desktop --no-default-features --lib update_maintenance
+cargo test --locked -p openbitfun-desktop --no-default-features --lib api::update_api::tests
+node --test scripts/updater-maintenance.test.mjs scripts/market/market-image-context.test.mjs
+pnpm --dir src/web-ui exec vitest run src/infrastructure/api/service-api/SystemAPI.test.ts src/infrastructure/update
+```
+
+The filesystem/process tests use disposable fixtures. Real UAC and alternate
+administrator accounts require a clean Windows VM; native macOS authorization
+and Linux package/AppImage replacement require their respective platforms.
+
 For application icon resources and packaging, run `pnpm run generate-brand-assets`
 and `node --test scripts/generate-brand-assets.test.mjs scripts/macos-icon-bundle.test.mjs scripts/desktop-tauri-build.test.mjs`.
 The [brand guide](../../../assets/brand/README.md#macos-icons) owns native exports.
@@ -144,6 +168,10 @@ is `node tests/e2e/scripts/run-subscription-pool.mjs` (see its E2E guide).
 
 For desktop card stacking, native parenting rollback, and legacy record/request compatibility,
 run `cargo test --locked -p openbitfun-desktop --no-default-features --lib desktop_cards`.
+This also checks host-stamped Peer turn metadata for legacy controllers. Tool
+admission is turn-scoped: attached Peer controllers are observers and must not
+block local card creation or display. Run the Core guide's `desktop_card` tests
+for request-origin propagation; these fixtures do not establish live remote behavior.
 On a graphical Windows session with Explorer running, also run
 `cargo test --locked -p openbitfun-desktop --no-default-features --lib live_explorer_attachment_round_trip -- --ignored`.
 The native fixtures use hidden disposable windows; they do not establish WebView rendering,
@@ -153,6 +181,12 @@ global always-on-top, and hide/show. For Explorer restart (`taskkill /f /im expl
 start it again) a pinned card must reattach within about 30 s, or come back unpinned with the
 pin-failure notice; it must never stay "Shown" without a window. UI, hidden-card pinning, and old-host negotiation coverage:
 `pnpm --dir src/web-ui run test:run src/app/components/DesktopCard/DesktopCardWindow.test.tsx src/infrastructure/api/service-api/DesktopCardAPI.test.ts src/app/scenes/personal-overview/OverviewDesktopCardsSection.test.tsx src/app/scenes/settings/pages/application/DesktopCardsSettingsSection.test.tsx`.
+
+For frontend customization with background Peer subscribers, direct Peer tool
+refusal, revision recovery, and legacy state compatibility, run
+`cargo test --locked -p openbitfun-desktop --no-default-features --lib frontend_workbench`.
+The Core guide's `frontend_workbench` tests cover per-turn origin admission.
+These fixtures do not launch the native confirmation controls or a live Peer connection.
 
 For session storage directory access, run
 `cargo test -p openbitfun-desktop --lib api::session_storage_directory::tests`
@@ -423,3 +457,18 @@ adapter owns HTTP authentication, explicit-refresh headers and peer RPC wiring.
 Use `node tests/e2e/scripts/run-html-preview.mjs` after building Desktop and Web UI
 to verify CSS, JavaScript modules, images and concurrent preview cookies in native
 browser child views. The fixture uses isolated storage; see `tests/e2e/AGENTS.md`.
+
+For the LaTeX workspace compiler, run:
+
+```bash
+cargo test --locked -p openbitfun-desktop --no-default-features --lib latex_api::tests
+```
+
+Use `-- --include-ignored` with `latexmk`, pdfLaTeX, and XeLaTeX on PATH to
+exercise a multi-file paper build, error diagnostics, and temporary output.
+The POSIX build test checks the remote command in a local shell. Verify live
+SSH, container, and peer routing separately.
+
+For additive on-demand context-estimate requests and legacy payload defaults:
+`cargo test --locked -p openbitfun-desktop --no-default-features --lib context_estimate_request_tests`.
+This verifies the Desktop boundary, not a live Peer or remote workspace.

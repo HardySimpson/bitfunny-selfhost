@@ -12,6 +12,13 @@ import type { FlowToolItem, Session } from '@/flow_chat/types/flow-chat';
 const pickerExample = examples.picker as GenUIAppDefinition;
 import GenerativeWidgetPanel from './GenerativeWidgetPanel';
 
+const submitTurn = vi.hoisted(() => vi.fn());
+vi.mock('@/flow_chat/services/FlowChatManager', () => ({ flowChatManager: { sendMessage: submitTurn } }));
+vi.mock('@/flow_chat/services/hostDialogQueue', () => ({
+  hostQueueSupported: () => true,
+  hostDialogQueue: () => ({ refresh: async () => ({ items: [] }), submit: submitTurn }),
+}));
+
 vi.mock('@/infrastructure/i18n', () => ({
   useI18n: () => ({ t: createTestI18nT('flow-chat') }),
 }));
@@ -48,6 +55,7 @@ describe('GenerativeWidgetPanel', () => {
   let container: HTMLDivElement;
 
   beforeEach(() => {
+    submitTurn.mockClear();
     container = document.createElement('div');
     document.body.appendChild(container);
   });
@@ -136,5 +144,23 @@ describe('GenerativeWidgetPanel', () => {
       expect(container.innerHTML).toBe('');
       expect(flowChatStore.findToolItem('loading-session', 'loading-turn', item.id)?.toolResult).toEqual(item.toolResult);
     } finally { act(() => root.unmount()); }
+  });
+
+  it.each([false,true])('replays a serialized historic button read-only without queuing repair, deferred=%s', async deferred=>{
+    const root=createRoot(container);
+    const app={...openbitfunApp,source:{kind:'openui-lang',content:'root = Col([Text("Archived message"), Button("Archive action"), missing])'}};
+    const args={app, app_state:{}};
+    const item:FlowToolItem={...streamingItem(openbitfunApp),toolName:deferred?'CallDeferredTool':'GenerativeUI',status:'completed',
+      toolCall:{id:'loading-call',input:deferred?{tool_name:'GenerativeUI',args}:args},
+      toolResult:{success:true,result:{app,app_state:{}}}};
+    const origin=mountProjection(JSON.parse(JSON.stringify(item)));
+    try{
+      await act(async()=>root.render(<GenerativeWidgetPanel origin={origin} presentation="inline"/>));
+      expect(container.textContent).toContain('Archived message');
+      expect(container.textContent).toContain('Archive action');
+      expect(container.querySelector<HTMLButtonElement>('.gen-ui-application button')?.disabled).toBe(true);
+      expect(submitTurn).not.toHaveBeenCalled();
+      expect(container.querySelector('[data-openbitfun-state="repairRequired"]')).toBeNull();
+    }finally{await act(async()=>root.unmount());}
   });
 });

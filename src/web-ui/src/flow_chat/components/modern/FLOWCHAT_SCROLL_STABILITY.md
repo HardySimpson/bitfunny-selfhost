@@ -99,6 +99,13 @@ resizing a pane never rewrites the preference. Settings → Appearance has an
 independent numeric control and reset backed by the same local preference.
 This presentation state does not travel to a workspace, peer or dispatch host.
 
+The reading column owns the width limit. Shared FlowGroup roots (file revisions,
+context loads and exploration/execution) fill their containing column without a
+second fixed cap. This includes standalone headers, separately virtualized group
+members, inline groups and embedded transcripts. Their existing content insets
+remain intact, so group summaries, search toolbars and expanded cards align with
+ordinary tool cards when the column grows beyond the default or narrows again.
+
 Both edges resize around the existing centre axis. The visible guide occupies
 the middle half of the boundary, with a taller hit area retained for dragging.
 Pointer capture owns a
@@ -331,6 +338,21 @@ the reader — and `followOutput.tailCrossing` records each transition with its
 verdict, both raw deltas, and whether a gesture was live.
 
 ## The Follow Eases Its Write, Never Its Target
+
+The current time-based follower retains the requested fractional position only
+across its own accepted frame writes whose native readback is still current.
+WebKit can quantize `scrollTop`: easing anew from the rounded position lost
+every subpixel step and left an idle frame loop two pixels short of its target.
+Continuing from the accepted request preserves the existing ease rather than
+changing its duration, endpoint or snap threshold. The viewport and virtualizer
+still receive actual native readback. A refused write, foreign displacement,
+new explicit entry or suspension discards this fractional travel; it never
+advances through a higher-priority reader/navigation claim.
+
+The quantized-coordinate tests cover top/bottom origins at 16 ms and 5 ms frame
+intervals, final convergence, monotonic travel and refusal followed by resumption.
+Native cancellation and streaming performance evidence belongs in the workload
+baseline; supplied-geometry tests do not establish rendering or remote behavior.
 
 The follow target moves when the transcript reflows, and Markdown reflows a
 line at a time. A loop that assigns the target outright therefore spends 24px
@@ -576,7 +598,9 @@ content such as history state and `RuntimeStatusSlot`.
   invisible where the platform draws overlay scrollbars that take no layout
   width — WebKit-backed builds, where `scrollbar-gutter: stable` reserves
   nothing either. There the drag can still fight the frame loop while output
-  streams. Closing it means either a signal that does not depend on the bar
+  streams. A supplied-geometry fixture shows the same fight after the Turn has
+  settled, for as long as follow-output still holds the tail: a scroll with no
+  intent event is eased back by up to the whole step each frame. Closing it means either a signal that does not depend on the bar
   having a box, or a scrollbar of our own.
 - A collapse larger than `tailHoldMaxGapPx` still moves the viewport, by the
   excess only.

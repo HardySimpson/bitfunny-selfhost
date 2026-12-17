@@ -33,6 +33,7 @@ openbitfun-computer-use = { path = "../../crates/services/computer-use" }
 # Internal crates
 openbitfun-core = { path = "../../crates/assembly/core", features = [
     "agent-runtime",
+    "decision-model-credentials",
     "workspace-icons",
     "product-search",
     "document-read",
@@ -52,6 +53,7 @@ openbitfun-core = { path = "../../crates/assembly/core", features = [
     "tools-computer-use",
     "tools-image-analysis",
     "tools-image-generation",
+    "tools-office-documents",
     "tools-agent-control",
 ] }
 openbitfun-events = { path = "../../crates/contracts/events" }

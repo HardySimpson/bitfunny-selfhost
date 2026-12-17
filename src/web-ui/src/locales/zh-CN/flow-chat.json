@@ -1,4 +1,65 @@
 {
+  "visualize": {
+    "mapCredit": "底图数据 Natural Earth",
+    "deferredStreetMap": "这条回复未保存街道底图。在这台设备加载时，地图服务商会收到公开站点名称和地图范围。",
+    "loadStreetMap": "加载街道地图",
+    "mapNorth": "北",
+    "mapKilometers": "公里",
+    "mapMeters": "米",
+    "preparation": "制作可视化",
+    "options": "可视化选项",
+    "expandFailed": "当前无法进入全屏。",
+    "expand": "展开视图",
+    "collapse": "收起视图",
+    "annotate": "给区块添加反馈",
+    "previewOriginal": "预览原始设计",
+    "adjust": "调整设计",
+    "resetAdjustments": "重置更改",
+    "dismiss": "关闭",
+    "sources": "数据来源",
+    "invalidBindings": "此图的数据声明格式有误。",
+    "missingSources": "缺少以下来源的数据：{{names}}。",
+    "refreshSource": "在对话中刷新",
+    "refreshPending": "重新准备刷新请求",
+    "connectResource": "连接实时数据源",
+    "server": "选择 MCP 服务",
+    "resource": "选择资源",
+    "resourceUnavailable": "当前宿主无法读取所选来源。",
+    "noResources": "没有可读取的资源。",
+    "refreshInterval": "每 {{seconds}} 秒更新",
+    "watchSession": "每 {{seconds}} 秒同步此会话已完成的结果",
+    "refreshPrompt": "请在当前会话中更新 {{name}} 的数据，使用这个来源。{{source}} {{request}}",
+    "resourceError": "部分可视化资源加载或运行失败。",
+    "retry": "重试",
+    "estimatedPath": "估算关键路径",
+    "noData": "暂无数据",
+    "now": "当前时间",
+    "asyncBoundary": "异步父调用",
+    "runtimeFrames": "运行时栈帧",
+    "sort": "排序方式",
+    "start": "开始",
+    "end": "结束",
+    "total": "总耗时",
+    "direct": "自身耗时",
+    "critical": "关键路径",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "range": "时间范围",
+    "functions": "函数",
+    "all": "全部",
+    "data": "查看数据",
+    "selection": "选中的行",
+    "followUp": "就所选数据追问",
+    "unavailable": "当前无法显示交互视图。",
+    "loading": "正在加载图表…",
+    "saveFailed": "此设备未能保存当前选择。",
+    "day": "日",
+    "week": "周",
+    "month": "月",
+    "previous": "上一时段",
+    "next": "下一时段",
+    "view": "日历视图"
+  },
   "contentWidth": {
     "resizeLeft": "从左侧调整对话内容宽度",
     "resizeRight": "从右侧调整对话内容宽度"
@@ -105,10 +166,13 @@
     "title": "需要授权",
     "subagentOwner": "{{subagent}} 子智能体",
     "responseFailed": "权限回复未能送达，请重试。",
+    "responseConfirming": "正在与设备确认这次回复是否已送达…",
+    "alreadyResolved": "该请求已被处理，你的回复未发送。",
     "allowOnce": "允许一次",
     "allowAlways": "始终允许此范围",
     "allowAlwaysCommand": "始终允许此命令",
     "allowAlwaysCommandDescription": "仅对当前项目中完全相同的命令（含参数）生效，不会放行其他命令。",
+    "allowAlwaysCommandContextDescription": "仅对当前项目中使用相同 shell、工作目录和终端模式执行的完全相同命令生效。",
     "allowAlwaysTooltip": "在 {{projectPath}} 中记住当前操作的授权，仅对以下范围生效：\n{{resources}}",
     "allowAlwaysTooltipCurrentProject": "在当前项目中记住当前操作的授权，仅对以下范围生效：\n{{resources}}",
     "allowAlwaysTooltipNoGrant": "此请求没有可保存的访问范围；始终允许仅应用于本次请求。",
@@ -190,6 +254,8 @@
     "waitingForModelResponse": "等待模型响应..."
   },
   "historyState": {
+    "turnSaveFailed": "本轮已结束，会话记录保存失败。{{error}}",
+    "emptyWindow": "这段历史中没有可显示的消息。",
     "loadingTitle": "正在加载历史会话",
     "loadingDescription": "正在准备该会话的历史内容。",
     "failedTitle": "历史会话加载失败",
@@ -199,6 +265,7 @@
     "newerHistoryNotReady": "后续记录读取失败；当前内容仍可查看。",
     "remoteSessionMissing": "在后端找不到该会话数据。若刚重新连接过 SSH 远程工作区，请关闭并重新打开该远程项目，或新建会话后再试。",
     "synchronize": "重新同步记录",
+    "updatesPaused": "正在重新连接 {{device}}，更新已暂停。",
     "retry": "重试"
   },
   "usage": {
@@ -247,22 +314,22 @@
       "tokenCapacity": "{{used}} / {{size}} Tokens",
       "loading": "正在加载上下文用量…",
       "loadFailed": "无法加载上下文用量，请收起后重新打开。",
-      "unsupported": "该设备暂不支持查看上下文用量。",
-      "updateRequired": "该设备上的 OpenBitFun 版本暂不支持查看上下文用量，更新该设备上的 OpenBitFun 后即可查看。",
+      "unsupported": "该主机暂不支持当前上下文估算。",
+      "updateRequired": "请更新该主机上的 OpenBitFun，以查看当前上下文估算。",
       "title": "上下文构成",
       "label": "上下文",
       "utilization": "使用占比",
       "unused": "未使用",
-      "capacityUnavailable": "未提供上下文容量，仅显示已记录的用量构成。",
-      "exceedsCapacity": "上下文估算用量超出已报告的容量，仅显示已记录的用量构成。",
+      "capacityUnavailable": "未提供上下文容量，仅显示当前估算的用量构成。",
+      "exceedsCapacity": "上下文估算用量超出已报告的容量，仅显示当前估算的用量构成。",
       "usageOfCapacity": "{{used}} / {{size}}",
       "approximateTokens": "~{{value}}",
       "estimated": "估算",
       "estimatedTokens": "估算 Token",
-      "estimateHelp": "基于最近一次已记录的模型请求估算。规则包含项目及用户指令，技能和子代理包含其定义列表；分类数量并非模型提供方上报的精确值。",
-      "unavailable": "尚未记录上下文分类数据",
+      "estimateHelp": "按需估算当前会话上下文及其提示词来源。分类数量是估算值，并非模型提供方上报的精确 Token 数。",
+      "unavailable": "暂时无法估算当前上下文构成",
       "previewCategory": "预览{{category}}",
-      "previewEmpty": "最近一次请求中，此分类没有内容。",
+      "previewEmpty": "当前上下文中，此分类没有内容。",
       "previewUnavailable": "当前会话或执行主机未提供此分类的内容预览。",
       "previewFailed": "内容加载失败，请重试。",
       "categories": {
@@ -630,7 +697,8 @@
     "menu": {
       "switchPet": "切换宠物",
       "closePet": "关闭宠物",
-      "closeBubble": "关闭该气泡"
+      "closeBubble": "关闭该气泡",
+      "markAllRead": "全部标为已读"
     },
     "composer": {
       "openTitle": "发送消息到该会话",
@@ -670,6 +738,13 @@
     "inUseMessage": "该会话已在另一个 OpenBitFun 实例中打开。请先在那里关闭，然后重试。",
     "surfaceSwitchDroppedTitle": "消息未发送",
     "surfaceSwitchDropped": "消息尚未发出时设备已切换，且该会话的队列已满。请重新发送。",
+    "submissionConfirming": "正在与设备确认…",
+    "submissionCheckingTarget": "正在确认目标是否已收到…",
+    "submissionNotDeliveredTitle": "消息未发送",
+    "submissionNotDelivered": "设备未收到这条消息。消息已保留在队列中，重试只会发送一次。",
+    "submissionUnconfirmedTitle": "无法确认送达",
+    "submissionUnconfirmed": "OpenBitFun 无法确认设备是否已收到这条消息。消息已保留在队列中，重试不会重复执行。",
+    "dispatchNotDelivered": "目标未收到此任务。任务已保留在队列中，可以重试。",
     "retry": "重试"
   },
   "scroll": {
@@ -710,6 +785,8 @@
     "rollbackDialogBulletHistory": "删除该轮及之后的对话记录（不可恢复）",
     "rollbackSuccess": "已回滚并删除后续对话记录",
     "rollbackFailed": "回滚失败",
+    "rollbackOutcomeUnknown": "回滚结果未知。已从设备重新加载会话，请先查看历史再决定是否重试。",
+    "rollbackOutcomeUnknownNotReloaded": "回滚结果未知，且无法从设备重新加载会话。请重新打开会话后再修改。",
     "saveEdit": "保存并重跑",
     "cancelEdit": "取消",
     "editPlaceholder": "编辑你的消息...",
@@ -772,11 +849,16 @@
       "clipboardPathsUnavailable": "剪贴板中包含文件，但无法读取其本机路径。",
       "dropPathsUnavailable": "此次拖放未提供本机路径，请复制这些文件后粘贴到输入框。",
       "partialFailure": "已添加 {{added}} 项；另有 {{failed}} 项已失效或不受支持。",
+      "controllerDirectoryUnsupported": "在其他主机上运行的会话无法引用此设备上的文件夹，请改为添加其中的文件。",
+      "controllerFilesNeedWorkspace": "请先为此会话打开工作区，才能引用此设备上的文件；图片仍可添加。",
+      "controllerFileTooLarge": "{{name}} 超过 {{limit}} MB，无法发送到执行主机。",
+      "controllerUploading": "正在将 {{count}} 个文件发送到执行主机...",
+      "controllerUploadFailed": "无法将 {{name}} 发送到执行主机：{{error}}",
       "unsupported": {
         "web": "Web 会话无法引用本机文件，请使用 Desktop 本地会话。",
-        "remote-workspace": "远程工作区无法引用此设备上的本机文件。",
-        "peer-device": "Peer Device 会话无法引用控制端设备上的文件。",
-        "detached-dispatch": "Detached 任务不能依赖提交设备上的本机文件。"
+        "remote-workspace": "远程工作区无法引用此设备上的本机文件，图片仍可添加。",
+        "peer-device": "请先更新被控设备，才能引用此设备上的文件；图片仍可添加。",
+        "detached-dispatch": "Detached 任务不能依赖提交设备上的本机文件，图片仍可添加。"
       }
     },
     "removeImage": "移除图片",
@@ -905,8 +987,8 @@
       "current": "将此任务运行在 {{target}}",
       "menuLabel": "这个任务在哪运行",
       "sessionScope": "仅当前任务",
-      "localSection": "本机",
-      "localDescription": "在当前 OpenBitFun 应用中运行",
+      "localSection": "当前设备",
+      "localDescription": "在当前设备的 OpenBitFun 中运行",
       "sshSection": "SSH",
       "loading": "正在加载目标…",
       "noSshTargets": "没有已保存的 SSH 目标",
@@ -930,6 +1012,19 @@
       "modelSyncStarted": "正在把本机的模型配置复制到远程设备…",
       "modelSyncSucceeded": "模型配置已复制，远程设备可以运行所选模型。",
       "modelSyncFailed": "无法把模型配置复制到远程设备。",
+      "transport": {
+        "unreachable": "目标不可达，正在重新连接",
+        "unreachableSince": "目标不可达，正在重新连接（上次更新：{{time}}）",
+        "notDelivered": "未送达目标",
+        "notDeliveredHint": "目标上没有此任务的记录，可以安全地重新发送。",
+        "missingOnTarget": "目标上找不到此任务",
+        "stopping": "正在停止…",
+        "stopUnconfirmed": "停止未确认",
+        "stopUnconfirmedHint": "目标未确认停止请求，任务可能仍在运行。",
+        "retryStop": "重试停止",
+        "awaitingConfirmation": "等待目标确认的审批（{{count}}）",
+        "answerSent": "回复已发送，等待目标确认"
+      },
       "errors": {
         "attachmentUnavailable": "这张图片无法发送到远程设备。请重新添加后再试。",
         "deviceAttachmentTooLarge": "通过账号设备发送的图片总大小不能超过 192 KB。请压缩图片，或改用 SSH 目标。",
@@ -941,7 +1036,9 @@
         "compactWhileRunning": "请等待当前远程任务完成后再压缩上下文。",
         "compactRejected": "目标设备未能开始压缩，请稍后重试。",
         "sessionNotReady": "远程任务仍在准备中，请稍后再发送。",
-        "submissionUnconfirmed": "暂时无法确认目标是否已接收任务。请稍后检查任务状态。"
+        "submissionUnconfirmed": "暂时无法确认目标是否已接收任务。请稍后检查任务状态。",
+        "permissionNotConfirmed": "目标尚未确认此请求。请等待目标重新连接后再回复。",
+        "stopUnconfirmed": "目标未确认停止请求，任务可能仍在运行。"
       }
     },
     "harness": {
@@ -1025,11 +1122,11 @@
       "changeFailedSessionInUse": "此会话正在另一个 OpenBitFun 实例中被写入。请关闭其他实例后重试。",
       "ask": {
         "label": "需要确认",
-        "description": "外部访问，修改文件和执行命令需要确认。"
+        "description": "普通工作区编辑与已识别的只读命令自动放行；其他命令、删除和敏感操作需要确认。"
       },
       "auto": {
-        "label": "自动批准",
-        "description": "自动批准需要确认的请求。"
+        "label": "自动审批",
+        "description": "对需要审批的操作，由模型评估风险并决定是否允许执行；不确定时，仍可能交由你确认。"
       },
       "fullAccess": {
         "label": "完全访问",
@@ -1101,8 +1198,12 @@
     "compactAction": "压缩会话",
     "compactNoSession": "当前没有可用于 /compact 的会话",
     "compactBusy": "请等待当前会话空闲后再使用 /compact。",
+    "compactPending": "会话压缩仍在进行中，请等待完成后再使用 /compact。",
     "compactUsage": "请直接使用 /compact，不要附加额外参数。",
     "compactFailed": "会话压缩失败",
+    "modelAction": "切换模型",
+    "modelUsage": "请直接使用 /model，不要附加额外参数。",
+    "modelPickerUnavailable": "当前无法打开模型选择器。",
     "goalAction": "会话目标",
     "goalAchieved": "会话目标已达成",
     "goalVerifyFailed": "目标验证失败，请检查模型配置后重试。",
@@ -1177,6 +1278,7 @@
       "Cowork": "$t(shared:agents.Cowork)",
       "ComputerUse": "$t(shared:agents.ComputerUse)",
       "DeepResearch": "$t(shared:agents.DeepResearch)",
+      "PaperWriting": "$t(shared:agents.PaperWriting)",
       "Standard": "$t(shared:agents.Standard)",
       "Ultimate": "$t(shared:agents.Ultimate)",
       "Minimal": "$t(shared:agents.Minimal)",
@@ -1312,7 +1414,8 @@
     "nestedDisabled": "侧问会话中不能继续新建侧问",
     "error": "失败",
     "close": "关闭",
-    "noSession": "当前没有可用于 /btw 的会话"
+    "noSession": "当前没有可用于 /btw 的会话",
+    "submitFailed": "无法发起侧问：{{error}}"
   },
   "childSession": {
     "stopReview": "中止审核",
@@ -2376,7 +2479,9 @@
       "completed": "已完成",
       "submittedWaiting": "已提交，等待处理",
       "submitting": "提交中...",
+      "confirming": "正在与设备确认...",
       "submitFailed": "答案提交失败，请检查连接后重试。",
+      "alreadyResolved": "该问题已被处理，你的回答未发送。",
       "unsupportedOnPeer": "该设备的 OpenBitFun 版本暂不支持回答此问题，请更新该设备上的 OpenBitFun。",
       "waitingAnswer": "等待回答",
       "awaitingTimeoutConfirmation": "等待后端确认超时",
@@ -3195,7 +3300,6 @@
         "FinalizeMiniApp": "更新小应用",
         "PublishMiniApp": "提交小应用审核",
         "MiniAppBrowser": "操作小程序",
-        "PublishAppearance": "提交皮肤审核",
         "Playbook": "读取操作流程",
         "DesktopCard": "小卡片"
       },
@@ -3498,6 +3602,8 @@
   },
   "welcome": {
     "openingWorkspace": "在 <workspace>{{workspace}}</workspace>，开工。",
+    "workspaceChanges_one": "工作区有动静，<number>{{fileCount}}</number> 个文件改了还没提交。",
+    "workspaceChanges_other": "工作区有动静，<number>{{fileCount}}</number> 个文件改了还没提交。",
     "openingMorning": "早安，今天由你开场。",
     "openingAfternoon": "下午好，给今天加点意思。",
     "openingEvening": "晚上好，按你的节奏来。",
@@ -3840,15 +3946,19 @@
     "showAll": "显示全部"
   },
   "pendingQueue": {
-    "title": "等待发送",
-    "label": "等待发送 {{count}}",
+    "title": "待发送",
+    "label": "待发送 {{count}}",
     "attachmentCount": "{{count}} 个图片附件",
     "attachmentCount_one": "{{count}} 个图片附件",
     "attachmentCount_other": "{{count}} 个图片附件",
     "emptyPlaceholder": "（空消息）",
     "statusSending": "正在引导…",
-    "statusFailed": "发送失败 — 请编辑 / 立即发送 / 删除以清除该项",
+    "statusQueuedSending": "发送中…",
+    "statusFailed": "发送失败",
     "actions": {
+      "more": "更多消息操作",
+      "collapse": "收起待发送列表",
+      "sendNowLabel": "立即发送",
       "edit": "编辑",
       "sendNow": "立即发送（引导）",
       "delete": "删除"
@@ -3859,7 +3969,12 @@
     "errors": {
       "composerNotEmpty": "请先发送或清空当前输入和附件，再编辑这条等待发送的消息",
       "sendNowFailed": "立即发送失败，请稍后重试"
-    }
+    },
+    "reorder": "拖动排序",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "orderChanged": "队列已变化，请刷新后重新调整顺序。",
+    "reorderUnsupported": "升级执行端后可调整排队消息的顺序。"
   },
   "steering": {
     "title": "立即引导",
@@ -3926,6 +4041,17 @@
     "cancel": "移出队列",
     "refresh": "刷新",
     "unknown": "尚未确认是否送达，请先检查再重发。",
+    "notSent": "未发送，设备没有收到这条消息。",
+    "errors": {
+      "ownerRestarted": "设备已重启其队列。请先检查这条消息，再决定是否重发。",
+      "tooLate": "这条消息已开始执行，无法再修改。",
+      "conflict": "此更改与之前的请求冲突。请刷新队列后重试。",
+      "full": "设备的消息队列已满。请等待一条消息完成后再试。",
+      "blocked": "队列正在等待恢复被中断的轮次。",
+      "refreshFirst": "请先刷新队列再进行更改。",
+      "generic": "无法更新队列。请刷新后重试。"
+    },
+    "retry": "重试",
     "checkRetry": "检查 / 重试",
     "copyDraft": "复制草稿到输入框",
     "dismiss": "关闭本地提醒",

@@ -2,6 +2,8 @@
 
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { createInstance, type i18n as I18nApi } from 'i18next';
+import { I18nextProvider } from 'react-i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -10,7 +12,10 @@ vi.mock('./settingsRegistry', () => {
   const icon = () => null;
   const pages = [
     { id: 'application.general', categoryId: 'application', labelKey: 'General' },
-    { id: 'application.appearance', categoryId: 'application', labelKey: 'Appearance' },
+    {
+      id: 'application.appearance', categoryId: 'application', labelKey: 'Appearance',
+      searchPhrases: [{ namespace: 'settings/appearance', key: 'themeKeyword' }],
+    },
     {
       id: 'application.pet', categoryId: 'application', labelKey: 'Pet & assistant',
       descriptionKey: 'Desktop pet and realtime voice calls',
@@ -34,11 +39,6 @@ vi.mock('./settingsRegistry', () => {
   };
 });
 
-vi.mock('react-i18next', () => {
-  const t = (key: string) => key;
-  const i18n = { language: 'en-US', getFixedT: () => t };
-  return { useTranslation: () => ({ t, i18n }) };
-});
 vi.mock('@/infrastructure/i18n/hooks/useI18n', () => ({
   useI18n: () => ({ t: (key: string) => key }),
 }));
@@ -57,8 +57,27 @@ import {
 describe('SettingsNav shared component composition', () => {
   let container: HTMLDivElement;
   let root: Root;
+  let i18n: I18nApi;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    i18n = createInstance();
+    await i18n.init({
+      lng: 'en-US',
+      fallbackLng: 'en-US',
+      ns: ['settings', 'shared'],
+      resources: {
+        'en-US': {
+          settings: {
+            Application: 'Application', General: 'General', Appearance: 'Appearance',
+            'Pet & assistant': 'Pet & assistant', Pet: 'Pet', 'Realtime voice calls': 'Realtime voice calls',
+            'Desktop pet and realtime voice calls': 'Desktop pet and realtime voice calls', Models: 'Models',
+          },
+          shared: { features: { settings: 'Settings' } },
+        },
+        'zh-CN': { settings: { Appearance: '外观' }, 'settings/appearance': { themeKeyword: '配色' } },
+      },
+    });
+    vi.spyOn(i18n, 'getFixedT');
     vi.useFakeTimers();
     vi.mocked(preloadSettingsPage).mockReset().mockResolvedValue(undefined);
     resetSettingsDraftRegistryForTests();
@@ -66,7 +85,7 @@ describe('SettingsNav shared component composition', () => {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
-    act(() => root.render(<SettingsNav />));
+    act(() => root.render(<I18nextProvider i18n={i18n}><SettingsNav /></I18nextProvider>));
   });
 
   afterEach(() => {
@@ -95,7 +114,7 @@ describe('SettingsNav shared component composition', () => {
     const header = nav.querySelector(':scope > [data-openbitfun-part="header"]')!;
     const viewport = nav.querySelector('[data-openbitfun-component="scroll-area"]')!;
     const content = viewport.querySelector('[data-openbitfun-part="content"]')!;
-    expect(nav.getAttribute('aria-label')).toBe('shared:features.settings');
+    expect(nav.getAttribute('aria-label')).toBe('Settings');
     expect(header.querySelector('input')).not.toBeNull();
     expect(viewport.contains(header)).toBe(false);
     expect(content.classList.contains('openbitfun-settings-nav__content')).toBe(true);
@@ -153,7 +172,46 @@ describe('SettingsNav shared component composition', () => {
     expect(container.querySelector('[role="status"]')).toBeNull();
   });
 
-  it('marks only pages that currently own an unsaved draft', () => {
+  it('defers indexing until search and reuses the index after clearing', async () => {
+    const phraseLookups = () => vi.mocked(i18n.getFixedT).mock.calls
+      .filter(([, namespace]) => namespace === 'settings/appearance');
+    const appearance = container.querySelector<HTMLButtonElement>('[data-settings-page="application.appearance"]')!;
+
+    await act(async () => appearance.click());
+    await search('   ');
+    expect(phraseLookups()).toHaveLength(0);
+
+    await act(async () => { i18n.addResourceBundle('en-US', 'settings/appearance', { themeKeyword: 'palette' }); });
+    expect(phraseLookups()).toHaveLength(0);
+    const input = await search('palette');
+    expect(container.querySelector('[role="option"]')?.textContent).toContain('Appearance');
+    expect(phraseLookups()).toHaveLength(1);
+
+    act(() => pressKey(input, 'Escape'));
+    await search('palette');
+    expect(phraseLookups()).toHaveLength(1);
+  });
+
+  it('refreshes an active search when indexed translations change', async () => {
+    await search('palette');
+    expect(container.querySelector('[role="option"]')).toBeNull();
+    await act(async () => { i18n.addResourceBundle('en-US', 'settings/appearance', { themeKeyword: 'palette' }); });
+    expect(container.querySelector('[role="option"]')?.textContent).toContain('Appearance');
+
+    const lookupCount = vi.mocked(i18n.getFixedT).mock.calls.length;
+    act(() => i18n.addResourceBundle('en-US', 'unrelated', { label: 'Palette' }));
+    expect(i18n.getFixedT).toHaveBeenCalledTimes(lookupCount);
+
+    await act(async () => { await i18n.changeLanguage('zh-CN'); });
+    expect(container.querySelector('[role="option"]')).toBeNull();
+    await search('配色');
+    expect(container.querySelector('[role="option"]')?.textContent).toContain('外观');
+
+    act(() => i18n.removeResourceBundle('zh-CN', 'settings/appearance'));
+    expect(container.querySelector('[role="option"]')).toBeNull();
+  });
+
+  it('keeps unsaved markers outside navigation and search-result text', async () => {
     act(() => {
       registerSettingsDraft({
         id: 'model-proxy',
@@ -167,8 +225,17 @@ describe('SettingsNav shared component composition', () => {
 
     const models = container.querySelector('[data-settings-page="ai.models"]');
     const general = container.querySelector('[data-settings-page="application.general"]');
-    expect(models?.querySelector('[data-openbitfun-part="dirtyMarker"]')).not.toBeNull();
+    const marker = models?.querySelector('[data-openbitfun-part="dirtyMarker"]');
+    expect(marker).not.toBeNull();
+    expect(marker?.closest('[data-openbitfun-part="metadata"]')?.parentElement).toBe(models);
+    expect(models?.querySelector('[data-openbitfun-part="label"]')?.contains(marker!)).toBe(false);
     expect(general?.querySelector('[data-openbitfun-part="dirtyMarker"]')).toBeNull();
+
+    await search('models');
+    const result = container.querySelector('[role="option"]')!;
+    const resultMarker = result.querySelector('[data-openbitfun-part="dirtyMarker"]')!;
+    expect(resultMarker.closest('[data-openbitfun-part="metadata"]')?.parentElement).toBe(result);
+    expect(result.querySelector('[data-openbitfun-part="label"]')?.contains(resultMarker)).toBe(false);
   });
 
   it('opens a matching inline section without matching its siblings through the page description', async () => {
@@ -189,12 +256,37 @@ describe('SettingsNav shared component composition', () => {
   it('marks a slow destination pending before showing its loading page', async () => {
     vi.mocked(preloadSettingsPage).mockReturnValue(new Promise(() => {}));
     const item = container.querySelector('[data-settings-page="application.appearance"]') as HTMLButtonElement;
+    const label = item.querySelector('[data-openbitfun-part="label"]')!;
+    const originalLabel = label.innerHTML;
     await act(async () => item.click());
     expect(item.getAttribute('aria-busy')).toBe('true');
+    const spinner = item.querySelector('[data-openbitfun-component="spinner"]')!;
+    expect(spinner).not.toBeNull();
+    expect(spinner.closest('[data-openbitfun-part="metadata"]')?.parentElement).toBe(item);
+    expect(label.innerHTML).toBe(originalLabel);
     expect(useSettingsStore.getState().activePageId).toBe('application.general');
     await act(async () => vi.advanceTimersByTimeAsync(180));
     expect(useSettingsStore.getState().activePageId).toBe('application.appearance');
     expect(item.hasAttribute('aria-busy')).toBe(false);
+    expect(item.querySelector('[data-openbitfun-component="spinner"]')).toBeNull();
+    expect(label.innerHTML).toBe(originalLabel);
+  });
+
+  it('keeps pending search-result indicators outside the two-line copy', async () => {
+    vi.mocked(preloadSettingsPage).mockReturnValue(new Promise(() => {}));
+    await search('appearance');
+    const item = container.querySelector<HTMLButtonElement>('[role="option"]')!;
+    const label = item.querySelector('[data-openbitfun-part="label"]')!;
+    const originalLabel = label.innerHTML;
+
+    await act(async () => item.click());
+
+    const spinner = item.querySelector('[data-openbitfun-component="spinner"]')!;
+    expect(item.getAttribute('aria-busy')).toBe('true');
+    expect(spinner).not.toBeNull();
+    expect(spinner.closest('[data-openbitfun-part="metadata"]')?.parentElement).toBe(item);
+    expect(label.innerHTML).toBe(originalLabel);
+    expect(useSettingsStore.getState().activePageId).toBe('application.general');
   });
 
   it('ignores an earlier click when its preload completes after the latest selection', async () => {

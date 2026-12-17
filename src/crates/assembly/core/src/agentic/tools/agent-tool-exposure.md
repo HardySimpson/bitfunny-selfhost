@@ -37,6 +37,7 @@ Notes:
 | `Write` | Direct | None | - |
 | `Edit` | Direct | None | - |
 | `Delete` | Direct | None | - |
+| `GenOfficeFile` | Direct | None | - |
 | `ExecCommand` | Direct | None | - |
 | `WriteStdin` | Direct | None | - |
 | `ExecControl` | Direct | None | - |
@@ -44,6 +45,7 @@ Notes:
 | `ListModels` | Deferred | None | - |
 | `Task` | Direct | None | - |
 | `AgentSpawn` | Direct | None | - |
+| `AgentFork` | Direct | None | - |
 | `AgentSendInput` | Direct | None | - |
 | `AgentControl` | Direct | None | - |
 | `AgentList` | Direct | None | - |
@@ -73,14 +75,12 @@ Notes:
 | `ReadMCPResource` | Deferred | None | - |
 | `ListMCPPrompts` | Deferred | None | - |
 | `GetMCPPrompt` | Deferred | None | - |
-| `GenerativeUI` | Direct | None | - |
 | `Worktree` | Deferred | None | - |
 | `ReviewPlatform` | Deferred | None | - |
 | `InitMiniApp` | Direct | None | - |
 | `FinalizeMiniApp` | Direct | None | - |
 | `PublishMiniApp` | Direct | None | - |
 | `FrontendWorkbench` | Direct | None | - |
-| `PublishAppearance` | Direct | None | - |
 | `PageManage` | Direct | None | - |
 | `PageDeploy` | Direct | None | - |
 | `PagePublish` | Direct | None | - |

@@ -150,6 +150,7 @@ const flowChatStoreMock = vi.hoisted(() => ({
     activeSessionId: null,
   })),
   loadSessionHistory: vi.fn(async () => undefined),
+  subscribeSelector: vi.fn(() => () => {}),
 }));
 
 vi.mock('../../store/FlowChatStore', () => ({
@@ -562,17 +563,14 @@ describe('UserMessageItem steering tag', () => {
     expect(container.querySelector('.user-message-item__edit-rollback-btn')).toBeNull();
   });
 
-  it('presents GenUI host repair input as evidence instead of a user message', () => {
+  it('does not render GenUI host repair input as a user message or evidence bubble', () => {
     act(() => root.render(
       <FlowChatContext.Provider value={{ allowUserMessageRollback: true, allowUserMessageEdit: true }}>
         <UserMessageItem message={{ id: 'genui-evidence', content: 'internal diagnostics payload', timestamp: 1000,
           metadata: { genUIHostRepair: true } }} turnId="genui-repair-turn" />
       </FlowChatContext.Provider>,
     ));
-    expect(container.querySelector('.user-message-item__host-evidence')?.textContent).toContain('toolCards.generativeUI.hostEvidence');
-    expect(container.querySelector('[data-testid="chat-user-message-content"]')).toBeNull();
-    expect(container.querySelector('.user-message-item__edit-rollback-btn')).toBeNull();
-    expect(container.textContent).not.toContain('internal diagnostics payload');
+    expect(container.innerHTML).toBe('');
   });
 
   it('does not render a steering tag after steering is triggered', () => {
