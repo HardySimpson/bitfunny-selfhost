@@ -494,17 +494,31 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # Upstream 1.0.13 moved the native projects to OpenBitFun-Mobile; the
+      # 1.0.x line lives on the 1.0.0-backup branch of that repository.
+      - name: Checkout the native mobile repository
+        uses: actions/checkout@v5
+        with:
+          repository: openBitFun/OpenBitFun-Mobile
+          ref: 1.0.0-backup
+          path: mobile-native
+
       - name: Apply the fork identity
         run: |
           set -euo pipefail
           node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
           node scripts/relay-selfhost/apply-brand.mjs
           node scripts/relay-selfhost/apply-relay-origin.mjs --check
+          grep -rl 'remote\.openbitfun\.com' mobile-native --exclude-dir=.git \
+            | xargs -r sed -i 's/remote\.openbitfun\.com/${{ needs.prepare.outputs.relay_host }}/g'
+          sed -i 's|<string name="app_name">OpenBitFun</string>|<string name="app_name">bitfunny</string>|' \
+            mobile-native/src/apps/mobile/android/app/src/main/res/values/strings.xml \
+            mobile-native/src/apps/mobile/android/app/src/main/res/values-zh/strings.xml
 
       - name: Stamp the release version
         run: |
           node scripts/relay-selfhost/stamp-mobile-version.mjs \
-            --platform android --version "${{ needs.prepare.outputs.version }}"
+            --root mobile-native --platform android --version "${{ needs.prepare.outputs.version }}"
 
       # The runner image ships an SDK, but not necessarily the platform this
       # build compiles against, so the packages are installed explicitly.
@@ -519,7 +533,7 @@ jobs:
           "$manager" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Build the APK
-        working-directory: src/apps/mobile/android
+        working-directory: mobile-native/src/apps/mobile/android
         run: ./gradlew :app:assembleDebug --no-daemon --console=plain
 
       - name: Upload the APK
@@ -528,7 +542,7 @@ jobs:
           name: android-apk
           if-no-files-found: error
           retention-days: 14
-          path: src/apps/mobile/android/app/build/outputs/apk/debug/*.apk
+          path: mobile-native/src/apps/mobile/android/app/build/outputs/apk/debug/*.apk
 
   ios-ipa:
     name: iOS IPA (unsigned)
@@ -548,37 +562,48 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Checkout the native mobile repository
+        uses: actions/checkout@v5
+        with:
+          repository: openBitFun/OpenBitFun-Mobile
+          ref: 1.0.0-backup
+          path: mobile-native
+
       - name: Apply the fork identity
         run: |
           set -euo pipefail
           node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
           node scripts/relay-selfhost/apply-brand.mjs
           node scripts/relay-selfhost/apply-relay-origin.mjs --check
+          grep -rl 'remote\.openbitfun\.com' mobile-native --exclude-dir=.git \
+            | xargs -r sed -i 's/remote\.openbitfun\.com/${{ needs.prepare.outputs.relay_host }}/g'
+          sed -i 's|<string>OpenBitFun</string>|<string>bitfunny</string>|g' \
+            mobile-native/src/apps/mobile/ios/OpenBitFun/Info.plist
 
       - name: Stamp the release version
         run: |
           node scripts/relay-selfhost/stamp-mobile-version.mjs \
-            --platform ios --version "${{ needs.prepare.outputs.version }}"
+            --root mobile-native --platform ios --version "${{ needs.prepare.outputs.version }}"
 
       # Xcode links an existing XCFramework and never rebuilds Kotlin, so the
       # shared core has to be produced first or the app target fails to link.
       - name: Build the shared Kotlin framework
-        working-directory: src/apps/mobile/shared
+        working-directory: mobile-native/src/apps/mobile/shared
         run: ./gradlew :core-feature:assembleOpenBitFunMobileCoreXCFramework --no-daemon --console=plain
 
       - name: Check the framework landed where Xcode looks
         shell: bash
         run: |
           set -euo pipefail
-          path="src/apps/mobile/shared/core-feature/build/XCFrameworks/debug/OpenBitFunMobileCore.xcframework"
+          path="mobile-native/src/apps/mobile/shared/core-feature/build/XCFrameworks/debug/OpenBitFunMobileCore.xcframework"
           test -d "$path" || {
             echo "::error::the Kotlin framework is not at $path; Xcode would fail to link"
-            find src/apps/mobile/shared/core-feature/build -maxdepth 3 -name '*.xcframework' || true
+            find mobile-native/src/apps/mobile/shared/core-feature/build -maxdepth 3 -name '*.xcframework' || true
             exit 1
           }
 
       - name: Build the app without signing
-        working-directory: src/apps/mobile/ios
+        working-directory: mobile-native/src/apps/mobile/ios
         run: |
           set -euo pipefail
           xcodebuild -project OpenBitFun.xcodeproj -scheme OpenBitFun \
@@ -591,7 +616,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${{ needs.prepare.outputs.version }}"
-          app="$(find src/apps/mobile/ios/build -maxdepth 4 -name 'OpenBitFun.app' -type d | head -1)"
+          app="$(find mobile-native/src/apps/mobile/ios/build -maxdepth 4 -name 'OpenBitFun.app' -type d | head -1)"
           test -n "$app"
           rm -rf out
           mkdir -p out/Payload
@@ -781,10 +806,12 @@ jobs:
           cat > "$notes" <<EOF
           Self-hosted **bitfunny** ${{ needs.prepare.outputs.version }} (upstream OpenBitFun base) for Relay host \`$host\`.
 
-          Every client in this release has \`https://$host/v/1.0.2\` compiled in:
-          desktop and mobile web call that Relay instead of the upstream one.
-          Identity still comes from the upstream authority, so existing accounts
-          and GitHub sign-in keep working.
+          Every client in this release has \`https://$host/relay?v=1.0.10\` compiled in:
+          desktop and mobile web call that Relay instead of the upstream one, and the
+          Relay keeps the legacy \`/v/1.0.2\` path alive in the same process and database,
+          so 1.0.9 and 1.0.13 clients can share one server and keep their account
+          credentials. Identity still comes from the upstream authority, so existing
+          accounts and GitHub sign-in keep working.
 
           - Relay image: \`${{ needs.prepare.outputs.image_path }}:$tag\`
           - Android: debug-keystore APK, install with "unknown sources" allowed
