@@ -19,7 +19,7 @@ function fixtureRepo() {
   mkdirSync(join(root, 'src/crates/contracts/product-domains/src'), { recursive: true });
   writeFileSync(
     join(root, 'src/crates/contracts/product-domains/src/account.rs'),
-    'pub const DEFAULT_RELAY_URL: &str = "https://remote.openbitfun.com/v/1.0.2";\n',
+    'pub const DEFAULT_RELAY_URL: &str = "https://remote.openbitfun.com/relay?v=1.0.10";\n',
   );
   mkdirSync(join(root, 'src/web-ui'), { recursive: true });
   writeFileSync(
@@ -52,7 +52,7 @@ test('rewrites the plain, embedded and regex-escaped host forms', () => {
   assert.equal(applied.status, 0, applied.stderr);
 
   const rust = readFileSync(join(root, 'src/crates/contracts/product-domains/src/account.rs'), 'utf8');
-  assert.match(rust, /https:\/\/relay\.corp\.example\.net\/v\/1\.0\.2/);
+  assert.match(rust, /https:\/\/relay\.corp\.example\.net\/relay\?v=1\.0\.10/);
 
   const ts = readFileSync(join(root, 'src/web-ui/state.ts'), 'utf8');
   assert.match(ts, /https:\/\/relay\.corp\.example\.net\/v\/1\.0\.2/);
@@ -68,7 +68,7 @@ test('rewrites the plain, embedded and regex-escaped host forms', () => {
 
   const checked = run(root, '--check');
   assert.equal(checked.status, 0, checked.stderr);
-  assert.match(checked.stdout, /DEFAULT_RELAY_URL = https:\/\/relay\.corp\.example\.net\/v\/1\.0\.2/);
+  assert.match(checked.stdout, /DEFAULT_RELAY_URL = https:\/\/relay\.corp\.example\.net\/relay\?v=1\.0\.10/);
 });
 
 test('--check fails while the upstream host is still compiled in', () => {

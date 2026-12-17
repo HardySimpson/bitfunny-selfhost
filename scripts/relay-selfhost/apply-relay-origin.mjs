@@ -9,9 +9,10 @@
  * conflict-free: the fork keeps upstream source untouched and injects the
  * operator's host at build time.
  *
- * Only the host is rewritten. The versioned path prefix (`/v/1.0.2`) is left
- * alone on purpose: the Relay serves whatever prefix the reverse proxy strips,
- * so the prefix is a proxy/client agreement rather than a server property.
+ * Only the host is rewritten. The path and the version query (`/relay?v=1.0.10`)
+ * are left alone on purpose: the Relay serves whatever prefix the reverse proxy
+ * strips, and the `v` parameter is the upstream service version the client
+ * expects.
  *
  * Usage:
  *   node scripts/relay-selfhost/apply-relay-origin.mjs --host relay.example.com
@@ -174,8 +175,21 @@ function verifyDefaultRelayHost(host) {
     fail(`DEFAULT_RELAY_URL host is ${parsed.hostname}, expected ${host}`);
   }
   if (parsed.protocol !== 'https:') fail(`DEFAULT_RELAY_URL must use https, found ${parsed.protocol}`);
-  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
-    fail(`DEFAULT_RELAY_URL must not carry credentials, query or fragment: ${value}`);
+  if (parsed.username || parsed.password || parsed.hash) {
+    fail(`DEFAULT_RELAY_URL must not carry credentials or a fragment: ${value}`);
+  }
+  // Upstream 1.0.13 moved the service version from a path segment to a single
+  // `v` query parameter (`/relay?v=1.0.10`). The rewrite only changes the host,
+  // so the query must survive; reject anything other than that exact shape.
+  const queryKeys = [...parsed.searchParams.keys()];
+  if (queryKeys.length > 0) {
+    const version = parsed.searchParams.get('v') ?? '';
+    if (queryKeys.length !== 1 || queryKeys[0] !== 'v') {
+      fail(`DEFAULT_RELAY_URL must only carry an optional v parameter: ${value}`);
+    }
+    if (!/^[A-Za-z0-9.-]{1,32}$/.test(version)) {
+      fail(`DEFAULT_RELAY_URL has an invalid v parameter: ${value}`);
+    }
   }
   console.log(`\nDEFAULT_RELAY_URL = ${value}`);
 }
