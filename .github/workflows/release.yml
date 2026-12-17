@@ -606,6 +606,9 @@ jobs:
           node scripts/relay-selfhost/stamp-mobile-version.mjs \
             --root mobile-native --platform ios --version "${{ needs.prepare.outputs.version }}"
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v5
+
       - name: Setup Node.js for mobile assets
         uses: actions/setup-node@v5
         with:
@@ -617,8 +620,6 @@ jobs:
         working-directory: mobile-native
         run: |
           set -euo pipefail
-          corepack enable
-          corepack prepare pnpm@10.15.0 --activate
           pnpm install --frozen-lockfile
           pnpm run prepare:assets
 
