@@ -19,7 +19,8 @@ export const LAN = 'http://192.168.50.7:9700';
 // Read from the module rather than duplicated, because a literal here would
 // drift from the shipped constant.
 const pairingLinkSource = await readFile(new URL('../../src/services/pairingLink.ts', import.meta.url), 'utf8');
-const shippedEndpoint = /OFFICIAL_RELAY_URL\s*=\s*'([^']+)'/.exec(pairingLinkSource);
+// 1.0.13 appends `?v=<version>` as a template literal; keep only the base URL.
+const shippedEndpoint = /OFFICIAL_RELAY_URL\s*=\s*[`'"]([^`'"?#]+)/.exec(pairingLinkSource);
 assert.ok(shippedEndpoint, 'pairingLink.ts must declare OFFICIAL_RELAY_URL');
 export const OFFICIAL = shippedEndpoint[1];
 // The reverse proxy strips the official version prefix before the Relay sees a path.
@@ -259,7 +260,7 @@ export class RelayFixture {
         constructor(url, protocols) {
           const target = new URL(url);
           if (target.pathname.endsWith('/v1/updates/')) {
-            const endpoint = target.hostname === 'remote.openbitfun.com' ? official : lan;
+            const endpoint = target.origin === new URL(official).origin ? official : lan;
             url = `${origin.replace('http:', 'ws:')}/__relay_fixture/${id}?endpoint=${encodeURIComponent(endpoint)}`;
           }
           super(url, protocols);
@@ -279,7 +280,7 @@ export class RelayFixture {
             body: JSON.stringify({ id, login: `user-${id}`, avatar_url: '' }) });
           return;
         }
-        const endpoint = requested.hostname === 'remote.openbitfun.com' ? OFFICIAL : LAN;
+        const endpoint = requested.origin === new URL(OFFICIAL).origin ? OFFICIAL : LAN;
         if (![new URL(LAN).origin, new URL(OFFICIAL).origin].includes(requested.origin)) {
           await request.abort(); return;
         }

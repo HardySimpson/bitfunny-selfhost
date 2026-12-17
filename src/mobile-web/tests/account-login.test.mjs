@@ -22,7 +22,9 @@ const relayEncoding = await loadSource('../src/services/relayMessageEncoding.ts'
 const encryptionImports = { './relayMessageEncoding': relayEncoding.url };
 // The client must dial whatever endpoint this build ships, not a literal that
 // only holds for upstream. Read it from the module under test.
-const shippedRelayEndpoint = /OFFICIAL_RELAY_URL = '([^']+)'/.exec(links.source)[1];
+// 1.0.13 builds OFFICIAL_RELAY_URL with a `?v=` query; the API base is the
+// endpoint without that query parameter.
+const shippedRelayEndpoint = /OFFICIAL_RELAY_URL\s*=\s*[`'"]([^`'"?#]+)/.exec(links.source)[1];
 const selection = await loadSource('../src/services/accountDeviceSelection.ts');
 const { selectAccountDevice } = await import(selection.url);
 // The shared build module reads the workspace version from package.json; the
@@ -236,8 +238,8 @@ test('official and local invitations share strict device-only targeting', async 
     assert.equal(pairingRelayUrl(base), null);
   }
   // Both official aliases resolve to the same deployment.
-  assert.equal(pairingRelayUrl('https://remote.openbitfun.com/relay/'), 'https://remote.openbitfun.com/relay');
-  assert.equal(pairingRelayUrl('https://remote.openbitfun.com/relay/?v=1.0.9'), 'https://remote.openbitfun.com/relay');
+  assert.equal(pairingRelayUrl(`${shippedRelayEndpoint}/`), shippedRelayEndpoint);
+  assert.equal(pairingRelayUrl(`${shippedRelayEndpoint}/?v=1.0.9`), shippedRelayEndpoint);
   assert.equal(accountDeviceIdFromHash('#/pair?did=desktop'), 'desktop');
   assert.equal(accountDeviceIdFromHash('#/chat?did=desktop'), null);
 });

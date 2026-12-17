@@ -509,9 +509,12 @@ jobs:
           node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
           node scripts/relay-selfhost/apply-brand.mjs
           node scripts/relay-selfhost/apply-relay-origin.mjs --check
-          grep -rl 'remote\.openbitfun\.com' mobile-native --exclude-dir=.git \
-            | xargs -r sed -i 's/remote\.openbitfun\.com/${{ needs.prepare.outputs.relay_host }}/g'
-          sed -i 's|<string name="app_name">OpenBitFun</string>|<string name="app_name">bitfunny</string>|' \
+          # BSD sed (macOS) needs an explicit backup suffix and BSD grep rejects
+          # GNU options, so use git grep + perl for a portable in-place rewrite.
+          git -C mobile-native grep -l -I -e 'remote\.openbitfun\.com' | while IFS= read -r f; do
+            perl -pi -e "s/remote\.openbitfun\.com/${{ needs.prepare.outputs.relay_host }}/g" "mobile-native/$f"
+          done
+          perl -pi -e 's|<string name="app_name">OpenBitFun</string>|<string name="app_name">bitfunny</string>|' \
             mobile-native/src/apps/mobile/android/app/src/main/res/values/strings.xml \
             mobile-native/src/apps/mobile/android/app/src/main/res/values-zh/strings.xml
 
@@ -575,9 +578,12 @@ jobs:
           node scripts/relay-selfhost/apply-relay-origin.mjs --host "${{ needs.prepare.outputs.relay_host }}"
           node scripts/relay-selfhost/apply-brand.mjs
           node scripts/relay-selfhost/apply-relay-origin.mjs --check
-          grep -rl 'remote\.openbitfun\.com' mobile-native --exclude-dir=.git \
-            | xargs -r sed -i 's/remote\.openbitfun\.com/${{ needs.prepare.outputs.relay_host }}/g'
-          sed -i 's|<string>OpenBitFun</string>|<string>bitfunny</string>|g' \
+          # BSD sed (macOS) needs an explicit backup suffix and BSD grep rejects
+          # GNU options, so use git grep + perl for a portable in-place rewrite.
+          git -C mobile-native grep -l -I -e 'remote\.openbitfun\.com' | while IFS= read -r f; do
+            perl -pi -e "s/remote\.openbitfun\.com/${{ needs.prepare.outputs.relay_host }}/g" "mobile-native/$f"
+          done
+          perl -pi -e 's|<string>OpenBitFun</string>|<string>bitfunny</string>|g' \
             mobile-native/src/apps/mobile/ios/OpenBitFun/Info.plist
 
       - name: Stamp the release version
