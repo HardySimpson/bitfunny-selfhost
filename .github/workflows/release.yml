@@ -606,6 +606,22 @@ jobs:
           node scripts/relay-selfhost/stamp-mobile-version.mjs \
             --root mobile-native --platform ios --version "${{ needs.prepare.outputs.version }}"
 
+      - name: Setup Node.js for mobile assets
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # The Xcode project references folders generated from the mobile repo's
+      # own workspace (GenUI runtime document, terminal webview, miniapps).
+      - name: Install mobile dependencies and prepare assets
+        working-directory: mobile-native
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@10.15.0 --activate
+          pnpm install --frozen-lockfile
+          pnpm run prepare:assets
+
       # Xcode links an existing XCFramework and never rebuilds Kotlin, so the
       # shared core has to be produced first or the app target fails to link.
       - name: Build the shared Kotlin framework
