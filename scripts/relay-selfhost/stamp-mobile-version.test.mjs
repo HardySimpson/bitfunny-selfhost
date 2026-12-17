@@ -22,7 +22,7 @@ test('version codes rise with the release version', () => {
   assert.throws(() => androidVersionCode('x.y'), /unusable version/);
 });
 
-test('the Android project carries the release version after stamping', () => {
+test('the Android project carries the release version after stamping', { skip: !fs.existsSync(ANDROID) }, () => {
   const stamped = stampAndroid(fs.readFileSync(ANDROID, 'utf8'), '1.0.8');
   assert.match(stamped, /versionCode = 10008/);
   assert.match(stamped, /versionName = "1\.0\.8"/);
@@ -34,7 +34,7 @@ test('the Android project carries the release version after stamping', () => {
   assert.equal(changed.length, 2);
 });
 
-test('the iOS plist carries the release version and a monotonic build number', () => {
+test('the iOS plist carries the release version and a monotonic build number', { skip: !fs.existsSync(IOS) }, () => {
   const stamped = stampIos(fs.readFileSync(IOS, 'utf8'), '1.0.8');
   assert.match(stamped, /CFBundleShortVersionString<\/key>\s*<string>1\.0\.8<\/string>/);
   assert.match(stamped, /CFBundleVersion<\/key>\s*<string>10008<\/string>/);

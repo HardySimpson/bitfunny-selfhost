@@ -63,18 +63,21 @@ export function stampIos(source, version) {
 }
 
 function main(argv) {
-  const args = { platform: '', version: '' };
+  const args = { platform: '', version: '', root: REPO_ROOT };
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     if (value === '--platform') args.platform = argv[(index += 1)];
     else if (value === '--version') args.version = argv[(index += 1)];
+    else if (value === '--root') args.root = argv[(index += 1)];
     else throw new Error(`unknown argument: ${value}`);
   }
   const target = TARGETS[args.platform];
   if (!target) throw new Error(`--platform must be one of ${Object.keys(TARGETS).join(', ')}`);
   if (!/^\d+\.\d+(\.\d+)?$/.test(args.version)) throw new Error(`--version looks wrong: ${args.version}`);
 
-  const path = join(REPO_ROOT, target);
+  // Upstream moved the native projects to OpenBitFun-Mobile; pass --root to
+  // stamp a checkout of that repository instead of this one.
+  const path = join(args.root, target);
   const source = fs.readFileSync(path, 'utf8');
   const stamped = args.platform === 'android'
     ? stampAndroid(source, args.version)

@@ -43,9 +43,12 @@ PATH="$HOME/.bun/bin:$PATH" NODE_OPTIONS=--max-old-space-size=6144 \
   全 idle、无子进程；同一二进制的 deb 与 AppImage 打包均正常）。发版时不提供
   `.rpm`，Fedora/openSUSE 用户用 AppImage。
 
-手机端：版本号用 `scripts/relay-selfhost/stamp-mobile-version.mjs` 打进去；iOS 用
-`scripts/relay-selfhost/build-ios.sh` 产出未签名 ipa，签名由用户侧完成。Android 走
-`src/apps/mobile/android` 的标准 Gradle 构建，debug keystore 即可分发。
+手机端：上游 1.0.13 起把 Android / iOS / 鸿蒙 原生工程迁到了独立仓库
+`openBitFun/OpenBitFun-Mobile` 的 `1.0.0-backup` 分支。在该仓库里把
+`remote.openbitfun.com` 替换为运营方域名、改 `strings.xml` 的 `app_name`，
+再用 `stamp-mobile-version.mjs --root <mobile 仓库> --platform android|ios --version <版本>`
+打版本号；Android 走 `src/apps/mobile/android` 的标准 Gradle 构建，debug keystore
+即可分发。iOS 用 `scripts/relay-selfhost/build-ios.sh` 产出未签名 ipa，签名由用户侧完成。
 
 ## 部署中继
 
@@ -58,8 +61,9 @@ PATH="$HOME/.bun/bin:$PATH" NODE_OPTIONS=--max-old-space-size=6144 \
 | `RELAY_PUBLIC_ORIGIN` / `RELAY_PAGE_PUBLIC_ORIGIN` | 中继与页面公开域名，缺了返回 503 |
 | `RELAY_PAGE_PUBLIC_BASE_URL` / `RELAY_PAGE_AUTH_BASE_URL` | 页面内容与登录页的地址 |
 
-- 容器只监听 `127.0.0.1:19702`，由 Caddy 反代 `www.teachoice.net`（路径前缀
-  `/v/1.0.2` 由代理与客户端约定，服务端不感知）。
+- 容器只监听 `127.0.0.1:19702`。Caddy 在 `www.teachoice.net` 上同时反代
+  `/relay/*`（1.0.13 起的端点 `/relay?v=1.0.10`）和旧的 `/v/1.0.2/*`；两个前缀
+  都先被 `handle_path` 剥掉再交给同一个 Relay 进程，老客户端凭据继续可用。
 - 镜像在 GHCR 上是私有的，服务器拉不动：CI 产出 `relay-image-*.tar.gz` 后
   `gunzip -c <tar.gz> | ssh <host> 'docker load'`，再把 `RELAY_IMAGE` 指到加载出来的
   标签。
@@ -93,7 +97,7 @@ exe 117 MB）只能挂 GitHub；Gitee 那侧的 release 说明里要写清楚这
 ```bash
 cargo test -p openbitfun-relay-service            # 126 passed
 node scripts/relay-selfhost/accept-relay.mjs \
-  --base-url https://www.teachoice.net/v/1.0.2 --expect-pages enabled \
+  --base-url https://www.teachoice.net/relay --expect-pages enabled \
   --page-auth-origin https://www.teachoice.net --page-public-origin https://teachoice.net
 node scripts/relay-selfhost/verify-page-preconditions.mjs \
   --base-url https://www.teachoice.net/v/1.0.2 --token-file session.json
